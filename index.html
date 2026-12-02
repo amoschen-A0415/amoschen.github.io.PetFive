@@ -553,8 +553,12 @@
     let clientHostConn = null;
     let relayConnected = false;
 
+    function isHostBoardInstance() {
+      return activeView === 'board' && !urlInfo.role;
+    }
+
     function broadcastPeerState(state) {
-      if (activeView === 'board' && hostConns.length > 0) {
+      if (isHostBoardInstance() && hostConns.length > 0) {
         hostConns.forEach(c => {
           if (c && c.open) {
             try {
@@ -562,7 +566,7 @@
             } catch (e) {}
           }
         });
-      } else if (activeView !== 'board' && clientHostConn && clientHostConn.open) {
+      } else if (clientHostConn && clientHostConn.open) {
         try {
           clientHostConn.send({ type: 'STATE_UPDATE', roomCode: ROOM_CODE, state });
         } catch (e) {}
@@ -572,14 +576,15 @@
     function initPeerNetwork() {
       if (!window.Peer) return;
       try {
-        const peerId = activeView === 'board'
+        const isHost = isHostBoardInstance();
+        const peerId = isHost
           ? `${PEER_PREFIX}HOST`
           : `${PEER_PREFIX}${activeView.toUpperCase()}_${Math.random().toString(36).slice(2, 6)}`;
 
         peerInstance = new window.Peer(peerId);
 
         peerInstance.on('open', () => {
-          if (activeView !== 'board') {
+          if (!isHost) {
             connectClientToHost();
           }
         });
@@ -619,7 +624,7 @@
         });
 
         peerInstance.on('error', (err) => {
-          if (activeView !== 'board' && err && err.type === 'peer-unavailable') {
+          if (!isHost && err && err.type === 'peer-unavailable') {
             setTimeout(connectClientToHost, 1500);
           }
         });
@@ -1889,10 +1894,13 @@
           const isWin = winSet.has(`${r},${c}`);
 
           let stoneContent = '';
-          if (stone) {
+          if (stone !== null && stone !== undefined && Number(stone) > 0) {
+            const pNum = Number(stone);
+            const playerObj = gameState.players[pNum] || gameState.players[1];
+            const animalObj = getAnimalById(playerObj.animalId);
             stoneContent = `
-              <div class="w-[88%] h-[88%] rounded-full stone-pop ${isWin ? 'win-stone ring-4 ring-amber-400' : ''}">
-                ${renderAnimalSVG(getAnimalById(gameState.players[stone].animalId).id, stone, true)}
+              <div class="w-[88%] h-[88%] rounded-full stone-pop flex items-center justify-center ${isWin ? 'win-stone ring-4 ring-amber-400' : ''}">
+                ${renderAnimalSVG(animalObj.id, pNum, true)}
               </div>
             `;
           }
@@ -2242,6 +2250,81 @@
               換動物/暱稱
             </button>
           </div>
+
+          <!-- 目前游標座標與格子狀態提示 -->
+          <div class="bg-white/95 rounded-3xl px-4 py-3 border-2 border-[#EFE5D2] shadow-[0_3px_0_#E6DCC8] flex items-center justify-between text-xs sm:text-sm">
+            <span class="font-bold text-[#2D2A32]">
+              🎯 目前游標：第 <strong class="text-amber-600">${r + 1}</strong> 列、第 <strong class="text-amber-600">${c + 1}</strong> 格
+            </span>
+            <span class="font-bold ${cellOccupied ? 'text-rose-600' : 'text-emerald-700'}">
+              ${cellOccupied ? '已有動物（請移開）' : '空格可落子'}
+            </span>
+          </div>
+
+          <!-- 上下左右方向鍵控制器（D-Pad） -->
+          <div class="bg-white/95 rounded-[2rem] p-4 border-3 border-[#EFE5D2] shadow-[0_6px_0_#E6DCC8] flex flex-col items-center gap-2.5">
+            <div class="text-xs font-bold text-[#6E6778]">🕹️ 方向控制鍵（上下左右移動棋盤游標）</div>
+
+            <button
+              type="button"
+              id="dpad-up"
+              aria-label="向上移動"
+              class="toy-btn w-24 h-16 rounded-2xl bg-amber-100 hover:bg-amber-200 text-[#2D2A32] border-3 border-amber-300 shadow-[0_4px_0_#F59E0B] font-kid text-2xl font-black flex flex-col items-center justify-center cursor-pointer"
+            >
+              <span>▲</span>
+              <span class="text-[11px] font-bold">上</span>
+            </button>
+
+            <div class="grid grid-cols-3 gap-2.5 items-center w-full max-w-[260px]">
+              <button
+                type="button"
+                id="dpad-left"
+                aria-label="向左移動"
+                class="toy-btn h-16 rounded-2xl bg-amber-100 hover:bg-amber-200 text-[#2D2A32] border-3 border-amber-300 shadow-[0_4px_0_#F59E0B] font-kid text-2xl font-black flex flex-col items-center justify-center cursor-pointer"
+              >
+                <span>◀</span>
+                <span class="text-[11px] font-bold">左</span>
+              </button>
+
+              <div class="h-16 rounded-2xl bg-[#FFF8E7] border-2 border-dashed border-amber-200 flex items-center justify-center text-xs font-bold text-amber-800">
+                (${r + 1},${c + 1})
+              </div>
+
+              <button
+                type="button"
+                id="dpad-right"
+                aria-label="向右移動"
+                class="toy-btn h-16 rounded-2xl bg-amber-100 hover:bg-amber-200 text-[#2D2A32] border-3 border-amber-300 shadow-[0_4px_0_#F59E0B] font-kid text-2xl font-black flex flex-col items-center justify-center cursor-pointer"
+              >
+                <span>▶</span>
+                <span class="text-[11px] font-bold">右</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              id="dpad-down"
+              aria-label="向下移動"
+              class="toy-btn w-24 h-16 rounded-2xl bg-amber-100 hover:bg-amber-200 text-[#2D2A32] border-3 border-amber-300 shadow-[0_4px_0_#F59E0B] font-kid text-2xl font-black flex flex-col items-center justify-center cursor-pointer"
+            >
+              <span>▼</span>
+              <span class="text-[11px] font-bold">下</span>
+            </button>
+          </div>
+
+          <!-- 起手無回！下棋鍵 -->
+          <button
+            type="button"
+            id="btn-commit-move"
+            class="toy-btn w-full py-4 px-5 rounded-3xl font-kid text-xl font-black text-white shadow-[0_6px_0_#047857] border-3 cursor-pointer flex items-center justify-center gap-2 ${
+              isMyTurn && !cellOccupied
+                ? 'bg-emerald-500 hover:bg-emerald-600 border-emerald-300'
+                : 'bg-slate-400 border-slate-300 shadow-[0_6px_0_#64748B]'
+            }"
+          >
+            <span>🐾</span>
+            <span>起手無回！下棋</span>
+          </button>
         </div>
       `;
 
