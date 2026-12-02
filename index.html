@@ -399,7 +399,7 @@
       || (urlInfo.room && /^[A-Z0-9]{4}$/.test(urlInfo.room) ? urlInfo.room : generateRoomCode());
     const STORAGE_KEY = `ANIMAL_GOMOKU_STATE_${ROOM_CODE}`;
     const CHANNEL_NAME = `ANIMAL_GOMOKU_CHAN_${ROOM_CODE}`;
-    const WIN_STORE_KEY = `ANIMAL_GOMOKU_WIN_${ROOM_CODE}`;
+    const RELAY_URL = `wss://connect.websocket.in/v3/1?api_key=demo&room_id=ANIMAL_GOMOKU_${ROOM_CODE}`;
 
     function createEmptyBoard(size) {
       return Array.from({ length: size }, () => Array(size).fill(null));
@@ -524,6 +524,63 @@
 
     const bc = ('BroadcastChannel' in window) ? new BroadcastChannel(CHANNEL_NAME) : null;
 
+    let relaySocket = null;
+    let relayReconnectTimer = null;
+    let relayConnected = false;
+
+    function initRelaySocket() {
+      if (!('WebSocket' in window)) return;
+      try {
+        if (relaySocket && (relaySocket.readyState === WebSocket.OPEN || relaySocket.readyState === WebSocket.CONNECTING)) {
+          return;
+        }
+        relaySocket = new WebSocket(RELAY_URL);
+        relaySocket.onopen = () => {
+          relayConnected = true;
+          try {
+            relaySocket.send(JSON.stringify({ type: 'SYNC_REQUEST', roomCode: ROOM_CODE, state: gameState }));
+          } catch (e) {}
+        };
+        relaySocket.onmessage = (event) => {
+          try {
+            const payload = JSON.parse(event.data);
+            if (payload && payload.roomCode === ROOM_CODE && payload.state) {
+              if (payload.type === 'STATE_UPDATE') {
+                applyIncomingState(payload.state);
+              } else if (payload.type === 'SYNC_REQUEST') {
+                if ((gameState.updatedAt || 0) > (payload.state.updatedAt || 0)) {
+                  sendRelayState(gameState);
+                } else if (payload.state) {
+                  applyIncomingState(payload.state);
+                }
+              }
+            }
+          } catch (e) {}
+        };
+        relaySocket.onclose = () => {
+          relayConnected = false;
+          relayReconnectTimer = setTimeout(initRelaySocket, 3000);
+        };
+        relaySocket.onerror = () => {
+          relayConnected = false;
+        };
+      } catch (e) {}
+    }
+
+    function sendRelayState(state) {
+      if (relaySocket && relaySocket.readyState === WebSocket.OPEN) {
+        try {
+          relaySocket.send(JSON.stringify({
+            type: 'STATE_UPDATE',
+            roomCode: ROOM_CODE,
+            state
+          }));
+        } catch (e) {}
+      }
+    }
+
+    initRelaySocket();
+
     function savePersistedState(nextState, broadcast = true) {
       if (!nextState) return;
       nextState.updatedAt = Date.now();
@@ -532,10 +589,13 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
       } catch (e) {}
-      if (broadcast && bc) {
-        try {
-          bc.postMessage({ type: 'STATE_UPDATE', state: nextState });
-        } catch (e) {}
+      if (broadcast) {
+        if (bc) {
+          try {
+            bc.postMessage({ type: 'STATE_UPDATE', state: nextState });
+          } catch (e) {}
+        }
+        sendRelayState(nextState);
       }
     }
 
@@ -2402,17 +2462,18 @@
     }
 
     function buildJoinURL(role) {
+      const targetRole = role === 'p2' ? 'p2' : 'p1';
       const href = window.location.href;
-      // 保持網址精簡（只帶 room 與 role），避免完整棋盤 state 編碼過長導致 QR 碼密度過高或超過容量上限
       if (href.startsWith('http://') || href.startsWith('https://')) {
         const u = new URL(href);
         u.searchParams.set('room', ROOM_CODE);
-        u.searchParams.set('role', role);
+        u.searchParams.set('role', targetRole);
+        u.searchParams.set('phone', '1');
+        u.hash = `room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(targetRole)}&phone=1`;
         return u.toString();
       }
-      // 針對 blob: / file: / srcdoc: 預覽環境，產生簡短可辨識的連線字串
-      const cleanBase = href.split('#')[0].split('?')[0] || 'animal_gomoku.html';
-      return `${cleanBase}?room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(role)}#room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(role)}`;
+      const cleanBase = href.split('#')[0].split('?')[0] || 'index.html';
+      return `${cleanBase}?room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(targetRole)}&phone=1#room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(targetRole)}&phone=1`;
     }
 
     function openQRModal(defaultRole = 'p1') {
@@ -2518,13 +2579,14 @@
     function renderHeader() {
       document.getElementById('header-room-code').textContent = ROOM_CODE;
       const modeBadge = document.getElementById('header-mode-badge');
+      const netTag = relayConnected ? ' • 手機雲端已連線' : ' • 本機/同網域同步';
 
       if (activeView === 'board') {
         const label = gameState.phase === 'lobby' ? '左右雙邊準備區' : '遊戲棋盤畫面';
-        modeBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> ${label}`;
+        modeBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> ${label}${netTag}`;
       } else {
         const pNum = activeView === 'p2' ? '2' : '1';
-        modeBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-violet-500 animate-ping"></span> 玩家 ${pNum} 連線/搖控`;
+        modeBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-violet-500 animate-ping"></span> 玩家 ${pNum} 手機對戰${netTag}`;
       }
     }
 
