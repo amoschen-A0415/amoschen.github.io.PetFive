@@ -290,30 +290,406 @@
      */
 
     // -------------------------------------------------------------------------
-    // 1. 動物角色定義與童趣暱稱預設庫
+    // 4. 遊戲狀態管理與跨分頁同步（BroadcastChannel + localStorage + window.name）
     // -------------------------------------------------------------------------
     const ANIMALS = [
-      { id: 'bear',  name: '布丁熊',   emoji: '🐻', bg: '#FDE68A', ring: '#D97706', cheek: '#FDA4AF' },
-      { id: 'bunny', name: '棉花兔',   emoji: '🐰', bg: '#FBCFE8', ring: '#DB2777', cheek: '#FB7185' },
-      { id: 'cat',   name: '麻糬貓',   emoji: '🐱', bg: '#FED7AA', ring: '#EA580C', cheek: '#F87171' },
-      { id: 'fox',   name: '星星狐',   emoji: '🦊', bg: '#FDBA74', ring: '#C2410C', cheek: '#FB7185' },
-      { id: 'dog',   name: '波波狗',   emoji: '🐶', bg: '#BAE6FD', ring: '#0284C7', cheek: '#F472B6' },
-      { id: 'dino',  name: '綠寶龍',   emoji: '🦖', bg: '#BBF7D0', ring: '#16A34A', cheek: '#F87171' }
+      { id: 'bear', name: '布丁熊', bg: '#FEF3C7', ring: '#D97706', cheek: '#FDA4AF' },
+      { id: 'bunny', name: '棉花兔', bg: '#FCE7F3', ring: '#EC4899', cheek: '#F472B6' },
+      { id: 'cat', name: '麻糬貓', bg: '#E0F2FE', ring: '#0284C7', cheek: '#FDA4AF' },
+      { id: 'fox', name: '星星狐', bg: '#FFEDD5', ring: '#EA580C', cheek: '#FB7185' },
+      { id: 'dog', name: '波波狗', bg: '#EDE9FE', ring: '#7C3AED', cheek: '#F472B6' },
+      { id: 'dino', name: '綠寶龍', bg: '#DCFCE7', ring: '#16A34A', cheek: '#FB7185' }
     ];
 
     const PRESET_NICKNAMES = [
-      '超級小高手', '閃電小超人', '彩虹小公主', '恐龍大王',
-      '甜甜小點心', '太空探險家', '跳跳小兔子', '森林小霸王'
+      '布丁熊小高手',
+      '棉花兔小超人',
+      '麻糬貓小隊長',
+      '星星狐小天才',
+      '波波狗小勇者',
+      '綠寶龍小霸王'
     ];
 
     const BOARD_SIZES = [
-      { size: 9,  label: '9×9 歡樂盤', desc: '輕鬆開局' },
-      { size: 11, label: '11×11 進階盤', desc: '標準對戰' },
-      { size: 13, label: '13×13 策略盤', desc: '進階挑戰' }
+      { size: 9, label: '9×9 輕鬆盤', desc: '適合快速對戰' },
+      { size: 11, label: '11×11 進階盤', desc: '中等棋盤大小' },
+      { size: 13, label: '13×13 大棋盤', desc: '完整連線挑戰' }
     ];
 
     function getAnimalById(id) {
       return ANIMALS.find(a => a.id === id) || ANIMALS[0];
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return code;
+    }
+
+    function parseURLParams() {
+      const params = new URLSearchParams(window.location.search);
+      let room = (params.get('room') || '').toUpperCase().trim();
+      let roleParam = (params.get('role') || '').toLowerCase().trim();
+
+      if ((!room || !roleParam) && window.location.hash && window.location.hash.length > 1) {
+        const hashParams = new URLSearchParams(window.location.hash.slice(1));
+        if (!room) room = (hashParams.get('room') || '').toUpperCase().trim();
+        if (!roleParam) roleParam = (hashParams.get('role') || '').toLowerCase().trim();
+      }
+
+      const role = (roleParam === 'p1' || roleParam === 'p2') ? roleParam : null;
+      return { room, role };
+    }
+
+    function decodeSeedStateFromURL() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        let seed = params.get('state');
+        if (!seed && window.location.hash && window.location.hash.length > 1) {
+          seed = new URLSearchParams(window.location.hash.slice(1)).get('state');
+        }
+        if (!seed) return null;
+        const bin = atob(decodeURIComponent(seed));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const parsed = JSON.parse(new TextDecoder().decode(bytes));
+        if (parsed && Array.isArray(parsed.board) && parsed.boardSize) {
+          return parsed;
+        }
+      } catch (e) {
+        console.warn('解析 QR 連線初始狀態失敗：', e);
+      }
+      return null;
+    }
+
+    function encodeSeedState(state) {
+      try {
+        const compact = {
+          roomCode: state.roomCode,
+          phase: state.phase,
+          boardSize: state.boardSize,
+          board: state.board,
+          currentTurn: state.currentTurn,
+          cursor: state.cursor,
+          lastMove: state.lastMove,
+          winner: state.winner,
+          loser: state.loser,
+          rematchDecision: state.rematchDecision,
+          winningLine: state.winningLine,
+          helperEnabled: state.helperEnabled,
+          aiMode: state.aiMode,
+          aiPlayerNum: state.aiPlayerNum,
+          players: state.players
+        };
+        const bytes = new TextEncoder().encode(JSON.stringify(compact));
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return encodeURIComponent(btoa(bin));
+      } catch (e) {
+        return '';
+      }
+    }
+
+    const urlInfo = parseURLParams();
+    const seededState = decodeSeedStateFromURL();
+    const ROOM_CODE = (seededState && seededState.roomCode)
+      || (urlInfo.room && /^[A-Z0-9]{4}$/.test(urlInfo.room) ? urlInfo.room : generateRoomCode());
+    const STORAGE_KEY = `ANIMAL_GOMOKU_STATE_${ROOM_CODE}`;
+    const CHANNEL_NAME = `ANIMAL_GOMOKU_CHAN_${ROOM_CODE}`;
+    const WIN_STORE_KEY = `ANIMAL_GOMOKU_WIN_${ROOM_CODE}`;
+
+    function createEmptyBoard(size) {
+      return Array.from({ length: size }, () => Array(size).fill(null));
+    }
+
+    function createInitialState(boardSize = 9) {
+      const center = Math.floor(boardSize / 2);
+      return {
+        roomCode: ROOM_CODE,
+        phase: 'lobby', // 'lobby'（左右雙邊連線與設定） | 'playing'（正式對戰）
+        boardSize,
+        board: createEmptyBoard(boardSize),
+        currentTurn: 1, // 1 = Player 1, 2 = Player 2
+        cursor: { r: center, c: center },
+        lastMove: null, // { r, c, player }
+        winner: null, // 1, 2, or 'draw'
+        loser: null, // 1 or 2 when winner is 1 or 2
+        rematchDecision: null, // null | 'pending' | 'accepted' | 'declined'
+        winningLine: [], // Array of { r, c }
+        helperEnabled: true,
+        aiMode: false,
+        aiPlayerNum: null, // 1 or 2 when aiMode is true
+        soloConnectedAt: null, // timestamp when only one player connected
+        players: {
+          1: {
+            connected: false,
+            joined: false,
+            isAI: false,
+            animalId: 'bear',
+            nickname: '布丁熊小高手',
+            score: 0
+          },
+          2: {
+            connected: false,
+            joined: false,
+            isAI: false,
+            animalId: 'bunny',
+            nickname: '棉花兔小超人',
+            score: 0
+          }
+        },
+        updatedAt: Date.now()
+      };
+    }
+
+    function normalizeState(parsed) {
+      const base = createInitialState(parsed.boardSize || 9);
+      const merged = Object.assign(base, parsed);
+      merged.roomCode = ROOM_CODE;
+      if (!merged.phase) merged.phase = 'lobby';
+      if (typeof merged.loser === 'undefined') merged.loser = null;
+      if (typeof merged.rematchDecision === 'undefined') merged.rematchDecision = null;
+      if (typeof merged.aiMode === 'undefined') merged.aiMode = false;
+      if (typeof merged.aiPlayerNum === 'undefined') merged.aiPlayerNum = null;
+      if (typeof merged.soloConnectedAt === 'undefined') merged.soloConnectedAt = null;
+      merged.players = {
+        1: Object.assign(base.players[1], (parsed.players && parsed.players[1]) || {}),
+        2: Object.assign(base.players[2], (parsed.players && parsed.players[2]) || {})
+      };
+      return merged;
+    }
+
+    function readWindowNameState() {
+      try {
+        if (!window.name || !window.name.startsWith('ANIMAL_GOMOKU_NAME:')) return null;
+        const raw = window.name.slice('ANIMAL_GOMOKU_NAME:'.length);
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.roomCode === ROOM_CODE && parsed.state) {
+          return normalizeState(parsed.state);
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function writeWindowNameState(state) {
+      try {
+        window.name = 'ANIMAL_GOMOKU_NAME:' + JSON.stringify({
+          roomCode: ROOM_CODE,
+          state
+        });
+      } catch (e) {}
+    }
+
+    function readLocalStorageState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.board) && parsed.boardSize) {
+            return normalizeState(parsed);
+          }
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function loadPersistedState() {
+      const lsState = readLocalStorageState();
+      const wnState = readWindowNameState();
+
+      let chosen = null;
+      if (lsState && wnState) {
+        chosen = (lsState.updatedAt || 0) >= (wnState.updatedAt || 0) ? lsState : wnState;
+      } else {
+        chosen = lsState || wnState;
+      }
+
+      if (seededState) {
+        const normSeed = normalizeState(seededState);
+        if (!chosen || (normSeed.updatedAt || 0) >= (chosen.updatedAt || 0)) {
+          chosen = normSeed;
+        }
+      }
+
+      return chosen || createInitialState(9);
+    }
+
+    // 視角模式：'board'（左右雙邊大螢幕/遊戲盤）或 'p1' / 'p2'（手機搖控器視角）
+    const isNarrowMobile = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+    let activeView = urlInfo.role || (isNarrowMobile ? 'p1' : 'board');
+    let qrSelectedRole = 'p1';
+
+    const bc = ('BroadcastChannel' in window) ? new BroadcastChannel(CHANNEL_NAME) : null;
+
+    function savePersistedState(nextState, broadcast = true) {
+      if (!nextState) return;
+      nextState.updatedAt = Date.now();
+      gameState = nextState;
+      writeWindowNameState(nextState);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      } catch (e) {}
+      if (broadcast && bc) {
+        try {
+          bc.postMessage({ type: 'STATE_UPDATE', state: nextState });
+        } catch (e) {}
+      }
+    }
+
+    let gameState = loadPersistedState();
+
+    // 連線流程：先連線（connected），再決定頭像跟暱稱（joined）
+    let controllerStep = activeView === 'board'
+      ? 'setup'
+      : (gameState.players[activeView === 'p1' ? 1 : 2].joined ? 'pad' : 'setup');
+
+    function applyIncomingState(incoming) {
+      if (!incoming || !Array.isArray(incoming.board)) return;
+      const norm = normalizeState(incoming);
+      if ((norm.updatedAt || 0) >= (gameState.updatedAt || 0)) {
+        gameState = norm;
+        writeWindowNameState(gameState);
+        renderAll();
+        syncWinModalWithState();
+        maybeTriggerAIMove();
+      }
+    }
+
+    if (bc) {
+      bc.onmessage = (event) => {
+        if (event.data && event.data.type === 'STATE_UPDATE' && event.data.state) {
+          applyIncomingState(event.data.state);
+        }
+      };
+    }
+
+    window.addEventListener('storage', (event) => {
+      if (event.key === STORAGE_KEY && event.newValue) {
+        try {
+          applyIncomingState(JSON.parse(event.newValue));
+        } catch (e) {}
+      }
+    });
+
+    // 輪詢備援（確保部分受限預覽環境下也能即時同步狀態）
+    setInterval(() => {
+      const ls = readLocalStorageState();
+      const wn = readWindowNameState();
+      const candidate = (ls && wn)
+        ? ((ls.updatedAt || 0) >= (wn.updatedAt || 0) ? ls : wn)
+        : (ls || wn);
+      if (candidate && (candidate.updatedAt || 0) > (gameState.updatedAt || 0)) {
+        applyIncomingState(candidate);
+      }
+      checkSoloTimeoutForAI();
+    }, 500);
+
+    /**
+     * 玩家透過 QR 碼或連線按鈕完成「連線」
+     */
+    function markPlayerConnected(roleKey, announce = true) {
+      const pNum = roleKey === 'p2' ? 2 : 1;
+      const otherNum = pNum === 1 ? 2 : 1;
+      const nextState = JSON.parse(JSON.stringify(gameState));
+
+      if (!nextState.players[pNum].connected) {
+        nextState.players[pNum].connected = true;
+        if (!nextState.players[otherNum].connected && !nextState.aiMode) {
+          nextState.soloConnectedAt = Date.now();
+        } else {
+          nextState.soloConnectedAt = null;
+        }
+        savePersistedState(nextState);
+        if (announce) {
+          showToast(`玩家 ${pNum} 已連線！請選擇動物頭像與輸入暱稱`, 'success');
+        }
+      } else if (!nextState.players[otherNum].connected && !nextState.aiMode && !nextState.soloConnectedAt) {
+        nextState.soloConnectedAt = Date.now();
+        savePersistedState(nextState);
+      }
+    }
+
+    /**
+     * 一方連線後超過 30 秒無第二位連線，自動進入與 AI 對戰
+     */
+    let aiTimeoutToastShown = false;
+    function checkSoloTimeoutForAI() {
+      if (gameState.aiMode || gameState.phase === 'playing') return;
+      const p1Conn = gameState.players[1].connected;
+      const p2Conn = gameState.players[2].connected;
+      if ((p1Conn && !p2Conn) || (!p1Conn && p2Conn)) {
+        if (!gameState.soloConnectedAt) {
+          const nextState = JSON.parse(JSON.stringify(gameState));
+          nextState.soloConnectedAt = Date.now();
+          savePersistedState(nextState);
+          return;
+        }
+        const elapsed = Date.now() - gameState.soloConnectedAt;
+        if (elapsed >= 30000) {
+          activateAIMode(p1Conn ? 1 : 2);
+        }
+      }
+    }
+
+    function activateAIMode(humanPlayerNum) {
+      const aiNum = humanPlayerNum === 1 ? 2 : 1;
+      const nextState = JSON.parse(JSON.stringify(gameState));
+      nextState.aiMode = true;
+      nextState.aiPlayerNum = aiNum;
+      nextState.soloConnectedAt = null;
+      nextState.players[humanPlayerNum].connected = true;
+      nextState.players[aiNum].connected = true;
+      nextState.players[aiNum].isAI = true;
+      nextState.players[aiNum].joined = true;
+      if (nextState.players[aiNum].animalId === nextState.players[humanPlayerNum].animalId) {
+        const alt = ANIMALS.find(a => a.id !== nextState.players[humanPlayerNum].animalId) || ANIMALS[3];
+        nextState.players[aiNum].animalId = alt.id;
+      }
+      nextState.players[aiNum].nickname = `AI ${getAnimalById(nextState.players[aiNum].animalId).name}夥伴`;
+
+      if (nextState.players[humanPlayerNum].joined) {
+        startPlayingState(nextState);
+      }
+      savePersistedState(nextState);
+      renderAll();
+      if (!aiTimeoutToastShown) {
+        aiTimeoutToastShown = true;
+        showToast('等待 30 秒無第二位連線，已自動開啟「與 AI 對戰」模式！', 'info');
+      }
+    }
+
+    function startPlayingState(state) {
+      const center = Math.floor(state.boardSize / 2);
+      state.phase = 'playing';
+      state.board = createEmptyBoard(state.boardSize);
+      state.currentTurn = 1;
+      state.cursor = { r: center, c: center };
+      state.lastMove = null;
+      state.winner = null;
+      state.loser = null;
+      state.rematchDecision = null;
+      state.winningLine = [];
+    }
+
+    /**
+     * 檢查兩邊（或單人＋AI）是否皆已完成頭像與暱稱設定
+     * 若兩邊都完成且目前在 'lobby'，自動進入 'playing' 遊戲畫面
+     */
+    function checkAndStartGameIfReady(state) {
+      if (state.phase === 'lobby' && state.players[1].joined && state.players[2].joined) {
+        startPlayingState(state);
+        return true;
+      }
+      return false;
+    }
+
+    // 若網址直接帶 ?room=...&role=p1/p2 掃碼進來，先標記連線再決定頭像與暱稱
+    if (urlInfo.role) {
+      markPlayerConnected(urlInfo.role, false);
+      controllerStep = gameState.players[urlInfo.role === 'p2' ? 2 : 1].joined ? 'pad' : 'setup';
     }
 
     /**
@@ -780,158 +1156,6 @@
     })();
 
     // -------------------------------------------------------------------------
-    // 4. 遊戲狀態管理與跨分頁同步（BroadcastChannel + localStorage）
-    // -------------------------------------------------------------------------
-    function generateRoomCode() {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-      let code = '';
-      for (let i = 0; i < 4; i++) {
-        code += chars[Math.floor(Math.random() * chars.length)];
-      }
-      return code;
-    }
-
-    function parseURLParams() {
-      const params = new URLSearchParams(window.location.search);
-      const room = (params.get('room') || '').toUpperCase().trim();
-      const roleParam = (params.get('role') || '').toLowerCase().trim();
-      const role = (roleParam === 'p1' || roleParam === 'p2') ? roleParam : null;
-      return { room, role };
-    }
-
-    const urlInfo = parseURLParams();
-    const ROOM_CODE = urlInfo.room && /^[A-Z0-9]{4}$/.test(urlInfo.room) ? urlInfo.room : generateRoomCode();
-    const STORAGE_KEY = `ANIMAL_GOMOKU_STATE_${ROOM_CODE}`;
-    const CHANNEL_NAME = `ANIMAL_GOMOKU_CHAN_${ROOM_CODE}`;
-
-    function createEmptyBoard(size) {
-      return Array.from({ length: size }, () => Array(size).fill(null));
-    }
-
-    function createInitialState(boardSize = 9) {
-      const center = Math.floor(boardSize / 2);
-      return {
-        roomCode: ROOM_CODE,
-        phase: 'lobby', // 'lobby'（左右雙邊準備） | 'playing'（正式對戰）
-        boardSize,
-        board: createEmptyBoard(boardSize),
-        currentTurn: 1, // 1 = Player 1, 2 = Player 2
-        cursor: { r: center, c: center },
-        lastMove: null, // { r, c, player }
-        winner: null, // 1, 2, or 'draw'
-        loser: null, // 1 or 2 when winner is 1 or 2
-        rematchDecision: null, // null | 'pending' | 'accepted' | 'declined'
-        winningLine: [], // Array of { r, c }
-        helperEnabled: true,
-        players: {
-          1: {
-            joined: false,
-            animalId: 'bear',
-            nickname: '布丁熊小高手',
-            score: 0
-          },
-          2: {
-            joined: false,
-            animalId: 'bunny',
-            nickname: '棉花兔小超人',
-            score: 0
-          }
-        },
-        updatedAt: Date.now()
-      };
-    }
-
-    function loadPersistedState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.board) && parsed.boardSize) {
-            if (!parsed.phase) parsed.phase = 'lobby';
-            if (typeof parsed.loser === 'undefined') parsed.loser = null;
-            if (typeof parsed.rematchDecision === 'undefined') parsed.rematchDecision = null;
-            return parsed;
-          }
-        }
-      } catch (e) {
-        console.warn('讀取儲存狀態失敗：', e);
-      }
-      return createInitialState(9);
-    }
-
-    // 視角模式：'board'（左右雙邊大螢幕/遊戲盤）或 'p1' / 'p2'（手機搖控器視角）
-    const isNarrowMobile = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
-    let activeView = urlInfo.role || (isNarrowMobile ? 'p1' : 'board');
-    let qrSelectedRole = 'p1';
-
-    const bc = ('BroadcastChannel' in window) ? new BroadcastChannel(CHANNEL_NAME) : null;
-
-    function savePersistedState(nextState, broadcast = true) {
-      if (!nextState) return;
-      nextState.updatedAt = Date.now();
-      gameState = nextState;
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-      } catch (e) {
-        console.warn('儲存狀態失敗：', e);
-      }
-      if (broadcast && bc) {
-        try {
-          bc.postMessage({ type: 'STATE_UPDATE', state: nextState });
-        } catch (e) {}
-      }
-    }
-
-    let gameState = loadPersistedState();
-    let controllerStep = activeView === 'board'
-      ? 'setup'
-      : (gameState.players[activeView === 'p1' ? 1 : 2].joined ? 'pad' : 'setup');
-
-    if (bc) {
-      bc.onmessage = (event) => {
-        if (event.data && event.data.type === 'STATE_UPDATE' && event.data.state) {
-          gameState = event.data.state;
-          renderAll();
-          syncWinModalWithState();
-        }
-      };
-    }
-
-    window.addEventListener('storage', (event) => {
-      if (event.key === STORAGE_KEY && event.newValue) {
-        try {
-          const parsed = JSON.parse(event.newValue);
-          if (parsed && Array.isArray(parsed.board)) {
-            gameState = parsed;
-            renderAll();
-            syncWinModalWithState();
-          }
-        } catch (e) {}
-      }
-    });
-
-    /**
-     * 檢查兩邊（玩家 1 與玩家 2）是否皆已透過掃碼/完成設定頭像與暱稱
-     * 若兩邊都完成且目前在 'lobby'，自動進入 'playing' 遊戲畫面
-     */
-    function checkAndStartGameIfReady(state) {
-      if (state.phase === 'lobby' && state.players[1].joined && state.players[2].joined) {
-        const center = Math.floor(state.boardSize / 2);
-        state.phase = 'playing';
-        state.board = createEmptyBoard(state.boardSize);
-        state.currentTurn = 1;
-        state.cursor = { r: center, c: center };
-        state.lastMove = null;
-        state.winner = null;
-        state.loser = null;
-        state.rematchDecision = null;
-        state.winningLine = [];
-        return true;
-      }
-      return false;
-    }
-
-    // -------------------------------------------------------------------------
     // 5. 五子棋規則判斷與兒童友善小幫手分析
     // -------------------------------------------------------------------------
     const DIRECTIONS = [
@@ -1132,7 +1356,7 @@
      */
     function lockInMove(actorRole = null) {
       if (gameState.phase !== 'playing') {
-        showToast('請先讓左右兩邊都完成掃碼、選頭像與暱稱，即可進入遊戲！', 'info');
+        showToast('請先連線並完成動物頭像與暱稱設定，即可進入遊戲！', 'info');
         return;
       }
 
@@ -1142,6 +1366,10 @@
       }
 
       const activePlayerNum = gameState.currentTurn;
+      if (gameState.aiMode && activePlayerNum === gameState.aiPlayerNum && actorRole !== 'ai') {
+        showToast('現在輪到 AI 夥伴思考落子囉！', 'info');
+        return;
+      }
       if (actorRole === 'p1' && activePlayerNum !== 1) {
         SoundFX.blocked();
         showToast(`現在是「${gameState.players[2].nickname}」的回合喔！等一下再出招～`, 'warn');
@@ -1196,6 +1424,95 @@
       savePersistedState(nextState);
       SoundFX.place();
       showToast(`起手無回！${gameState.players[activePlayerNum].nickname} 落子完成！`, 'success');
+      maybeTriggerAIMove();
+    }
+
+    /**
+     * AI 智慧選點（優先贏棋、其次擋對手連棋、再來延伸連線或靠近中心）
+     */
+    let aiMoveTimer = null;
+    function maybeTriggerAIMove() {
+      if (aiMoveTimer) {
+        clearTimeout(aiMoveTimer);
+        aiMoveTimer = null;
+      }
+      if (!gameState.aiMode || gameState.phase !== 'playing' || gameState.winner) return;
+      if (gameState.currentTurn !== gameState.aiPlayerNum) return;
+
+      aiMoveTimer = setTimeout(() => {
+        if (!gameState.aiMode || gameState.phase !== 'playing' || gameState.winner) return;
+        if (gameState.currentTurn !== gameState.aiPlayerNum) return;
+
+        const aiNum = gameState.aiPlayerNum;
+        const humanNum = aiNum === 1 ? 2 : 1;
+        const size = gameState.boardSize;
+        const center = Math.floor(size / 2);
+
+        let bestSpot = { r: center, c: center };
+        let bestScore = -Infinity;
+
+        const hasAnyStone = gameState.board.some(row => row.some(cell => cell !== null));
+        if (!hasAnyStone) {
+          bestSpot = { r: center, c: center };
+        } else {
+          for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+              if (gameState.board[r][c] !== null) continue;
+
+              let score = 0;
+              // 1. 檢查 AI 自己落子是否五連或形成長連
+              gameState.board[r][c] = aiNum;
+              if (checkWinAt(gameState.board, r, c, aiNum)) score += 100000;
+              score += evaluateLinePotential(gameState.board, r, c, aiNum) * 14;
+              gameState.board[r][c] = null;
+
+              // 2. 檢查是否能擋住玩家連線
+              gameState.board[r][c] = humanNum;
+              if (checkWinAt(gameState.board, r, c, humanNum)) score += 50000;
+              score += evaluateLinePotential(gameState.board, r, c, humanNum) * 12;
+              gameState.board[r][c] = null;
+
+              // 3. 靠近中心加分與微幅隨機避免死板
+              const distCenter = Math.abs(r - center) + Math.abs(c - center);
+              score += Math.max(0, (size - distCenter)) * 2 + Math.random() * 3;
+
+              if (score > bestScore) {
+                bestScore = score;
+                bestSpot = { r, c };
+              }
+            }
+          }
+        }
+
+        const movedState = JSON.parse(JSON.stringify(gameState));
+        movedState.cursor = { r: bestSpot.r, c: bestSpot.c };
+        savePersistedState(movedState);
+        lockInMove('ai');
+      }, 650);
+    }
+
+    function evaluateLinePotential(board, r, c, player) {
+      const size = board.length;
+      let total = 0;
+      for (const [dr, dc] of DIRECTIONS) {
+        let count = 1;
+        let nr = r + dr, nc = c + dc;
+        while (nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr][nc] === player) {
+          count++;
+          nr += dr;
+          nc += dc;
+        }
+        nr = r - dr; nc = c - dc;
+        while (nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr][nc] === player) {
+          count++;
+          nr -= dr;
+          nc -= dc;
+        }
+        if (count >= 4) total += 1200;
+        else if (count === 3) total += 180;
+        else if (count === 2) total += 35;
+      }
+      return total;
     }
 
     /**
@@ -1262,6 +1579,7 @@
     }
 
     function resetAllIncludingAvatars() {
+      aiTimeoutToastShown = false;
       const fresh = createInitialState(gameState.boardSize);
       fresh.helperEnabled = gameState.helperEnabled;
       fresh.phase = 'lobby';
@@ -1271,17 +1589,29 @@
         controllerStep = 'setup';
       }
       renderAll();
-      showToast('已回到左右雙邊準備畫面，請掃碼選動物與暱稱！', 'info');
+      showToast('已回到左右雙邊準備畫面，請先連線再選動物與暱稱！', 'info');
     }
 
     // -------------------------------------------------------------------------
     // 8. 畫面渲染：第一畫面「左右邊螢幕」準備區 + 遊戲棋盤視角
     // -------------------------------------------------------------------------
+    function getCountdownSeconds() {
+      if (gameState.aiMode || gameState.phase === 'playing') return null;
+      const p1Conn = gameState.players[1].connected;
+      const p2Conn = gameState.players[2].connected;
+      if ((p1Conn && !p2Conn) || (!p1Conn && p2Conn)) {
+        const startTs = gameState.soloConnectedAt || Date.now();
+        return Math.max(0, Math.ceil((30000 - (Date.now() - startTs)) / 1000));
+      }
+      return null;
+    }
+
     function renderLobbySplitView(root) {
       const p1 = gameState.players[1];
       const p2 = gameState.players[2];
       const p1Url = buildJoinURL('p1');
       const p2Url = buildJoinURL('p2');
+      const countdown = getCountdownSeconds();
 
       root.innerHTML = `
         <div class="flex-1 flex flex-col gap-3">
@@ -1289,18 +1619,25 @@
           <div class="bg-white/95 rounded-3xl px-4 py-3 border-2 border-[#EFE5D2] shadow-[0_3px_0_#E6DCC8] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="font-kid text-lg sm:text-xl font-bold text-[#2D2A32]">
-                左右雙邊連線準備：掃碼 → 選頭像 & 輸入暱稱 → 兩邊完成自動進入遊戲！
+                左右雙邊連線：先 QR 連線 → 再決定動物頭像與暱稱 → 進入遊戲！
               </h2>
               <p class="text-xs text-[#6E6778]">
-                左邊螢幕為「玩家 1」、右邊螢幕為「玩家 2」，雙方都完成設定後即刻開戰。
+                ${countdown !== null
+                  ? `⏳ 已有一方連線，若 ${countdown} 秒內無第二位連線，將自動進入「與 AI 對戰」！`
+                  : '左邊螢幕為「玩家 1」、右邊螢幕為「玩家 2」，連線後再選擇頭像與輸入暱稱。'}
               </p>
             </div>
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-bold px-3 py-1 rounded-full ${p1.joined ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
-                左邊玩家 1：${p1.joined ? '已完成 ✓' : '待完成'}
+            <div class="flex flex-wrap items-center gap-2">
+              ${countdown !== null ? `
+                <span class="text-xs font-black px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                  🤖 ${countdown} 秒後自動對戰 AI
+                </span>
+              ` : ''}
+              <span class="text-xs font-bold px-3 py-1 rounded-full ${p1.joined ? 'bg-emerald-100 text-emerald-700' : (p1.connected ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700')}">
+                左邊玩家 1：${p1.joined ? '已完成 ✓' : (p1.connected ? '已連線·待選頭像暱稱' : '待 QR 連線')}
               </span>
-              <span class="text-xs font-bold px-3 py-1 rounded-full ${p2.joined ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'}">
-                右邊玩家 2：${p2.joined ? '已完成 ✓' : '待完成'}
+              <span class="text-xs font-bold px-3 py-1 rounded-full ${p2.joined ? 'bg-emerald-100 text-emerald-700' : (p2.connected ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-700')}">
+                右邊玩家 2：${p2.joined ? '已完成 ✓' : (p2.connected ? '已連線·待選頭像暱稱' : '待 QR 連線')}
               </span>
             </div>
           </div>
@@ -1315,18 +1652,18 @@
                 <span class="text-xs font-black px-3 py-1 rounded-full bg-rose-100 text-rose-700">
                   ◀ 左邊螢幕 • 玩家 1
                 </span>
-                <span class="text-xs font-bold ${p1.joined ? 'text-emerald-600' : 'text-rose-600'}">
-                  ${p1.joined ? '● 已準備就緒' : '○ 等待掃碼與設定'}
+                <span class="text-xs font-bold ${p1.joined ? 'text-emerald-600' : (p1.connected ? 'text-amber-600' : 'text-rose-600')}">
+                  ${p1.joined ? '● 已完成設定' : (p1.connected ? '◐ 已連線·請選頭像暱稱' : '○ 等待 QR 連線')}
                 </span>
               </div>
 
               <div class="my-3 flex flex-col items-center">
                 <div class="w-20 h-20 rounded-3xl bg-rose-50 border-3 border-rose-200 p-1.5 shadow-inner mb-2">
-                  ${renderAnimalSVG(p1.animalId, 1, true)}
+                  ${p1.joined || p1.connected ? renderAnimalSVG(p1.animalId, 1, true) : `<div class="w-full h-full flex items-center justify-center text-3xl text-rose-300">?</div>`}
                 </div>
-                <div class="font-kid text-xl font-bold text-[#2D2A32]">${escapeHTML(p1.nickname)}</div>
+                <div class="font-kid text-xl font-bold text-[#2D2A32]">${p1.joined ? escapeHTML(p1.nickname) : (p1.connected ? '已連線（尚未設定暱稱）' : '尚未連線')}</div>
                 <div class="text-xs text-[#6E6778] mt-0.5">
-                  頭像：<strong>${escapeHTML(getAnimalById(p1.animalId).name)}</strong>
+                  ${p1.joined ? `頭像：<strong>${escapeHTML(getAnimalById(p1.animalId).name)}</strong>` : '步驟 1：先 QR 連線 → 步驟 2：選頭像與暱稱'}
                 </div>
               </div>
 
@@ -1335,14 +1672,20 @@
                   ${QRCodeGenerator.toSVG(p1Url, 152)}
                 </div>
                 <p class="text-[11px] text-[#6E6778] mt-2">
-                  手機掃碼後選擇頭像與暱稱
+                  掃描 QR 碼連線後再決定頭像與暱稱
                 </p>
                 <div class="mt-2.5 flex flex-wrap justify-center gap-2 w-full">
-                  <button data-sim-setup="p1" class="toy-btn bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#BE123C] cursor-pointer">
-                    ${p1.joined ? '修改左邊頭像/暱稱' : '手機/本機選頭像與暱稱'}
-                  </button>
+                  ${!p1.connected ? `
+                    <button data-connect-role="p1" class="toy-btn bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#BE123C] cursor-pointer">
+                      1. 立即連線（玩家 1）
+                    </button>
+                  ` : `
+                    <button data-sim-setup="p1" class="toy-btn bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#047857] cursor-pointer">
+                      ${p1.joined ? '修改頭像/暱稱' : '2. 選擇頭像與暱稱'}
+                    </button>
+                  `}
                   <button data-open-link="p1" class="toy-btn bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer">
-                    開啟連線頁
+                    掃碼連結頁
                   </button>
                 </div>
               </div>
@@ -1356,18 +1699,18 @@
                 <span class="text-xs font-black px-3 py-1 rounded-full bg-sky-100 text-sky-700">
                   右邊螢幕 • 玩家 2 ▶
                 </span>
-                <span class="text-xs font-bold ${p2.joined ? 'text-emerald-600' : 'text-sky-600'}">
-                  ${p2.joined ? '● 已準備就緒' : '○ 等待掃碼與設定'}
+                <span class="text-xs font-bold ${p2.joined ? 'text-emerald-600' : (p2.connected ? 'text-amber-600' : 'text-sky-600')}">
+                  ${p2.joined ? '● 已完成設定' : (p2.connected ? '◐ 已連線·請選頭像暱稱' : '○ 等待 QR 連線')}
                 </span>
               </div>
 
               <div class="my-3 flex flex-col items-center">
                 <div class="w-20 h-20 rounded-3xl bg-sky-50 border-3 border-sky-200 p-1.5 shadow-inner mb-2">
-                  ${renderAnimalSVG(p2.animalId, 2, true)}
+                  ${p2.joined || p2.connected ? renderAnimalSVG(p2.animalId, 2, true) : `<div class="w-full h-full flex items-center justify-center text-3xl text-sky-300">?</div>`}
                 </div>
-                <div class="font-kid text-xl font-bold text-[#2D2A32]">${escapeHTML(p2.nickname)}</div>
+                <div class="font-kid text-xl font-bold text-[#2D2A32]">${p2.joined ? escapeHTML(p2.nickname) : (p2.connected ? '已連線（尚未設定暱稱）' : '尚未連線')}</div>
                 <div class="text-xs text-[#6E6778] mt-0.5">
-                  頭像：<strong>${escapeHTML(getAnimalById(p2.animalId).name)}</strong>
+                  ${p2.joined ? `頭像：<strong>${escapeHTML(getAnimalById(p2.animalId).name)}</strong>` : '步驟 1：先 QR 連線 → 步驟 2：選頭像與暱稱'}
                 </div>
               </div>
 
@@ -1376,14 +1719,20 @@
                   ${QRCodeGenerator.toSVG(p2Url, 152)}
                 </div>
                 <p class="text-[11px] text-[#6E6778] mt-2">
-                  手機掃碼後選擇頭像與暱稱
+                  掃描 QR 碼連線後再決定頭像與暱稱
                 </p>
                 <div class="mt-2.5 flex flex-wrap justify-center gap-2 w-full">
-                  <button data-sim-setup="p2" class="toy-btn bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#0369A1] cursor-pointer">
-                    ${p2.joined ? '修改右邊頭像/暱稱' : '手機/本機選頭像與暱稱'}
-                  </button>
+                  ${!p2.connected ? `
+                    <button data-connect-role="p2" class="toy-btn bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#0369A1] cursor-pointer">
+                      1. 立即連線（玩家 2）
+                    </button>
+                  ` : `
+                    <button data-sim-setup="p2" class="toy-btn bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#047857] cursor-pointer">
+                      ${p2.joined ? '修改頭像/暱稱' : '2. 選擇頭像與暱稱'}
+                    </button>
+                  `}
                   <button data-open-link="p2" class="toy-btn bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer">
-                    開啟連線頁
+                    掃碼連結頁
                   </button>
                 </div>
               </div>
@@ -1392,9 +1741,20 @@
         </div>
       `;
 
+      root.querySelectorAll('[data-connect-role]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const role = btn.getAttribute('data-connect-role');
+          markPlayerConnected(role, true);
+          activeView = role;
+          controllerStep = 'setup';
+          renderAll();
+        });
+      });
+
       root.querySelectorAll('[data-sim-setup]').forEach(btn => {
         btn.addEventListener('click', () => {
           const role = btn.getAttribute('data-sim-setup');
+          markPlayerConnected(role, false);
           activeView = role;
           controllerStep = 'setup';
           renderAll();
@@ -1404,6 +1764,7 @@
       root.querySelectorAll('[data-open-link]').forEach(btn => {
         btn.addEventListener('click', () => {
           const role = btn.getAttribute('data-open-link');
+          markPlayerConnected(role, false);
           window.open(buildJoinURL(role), '_blank', 'noopener,noreferrer');
         });
       });
@@ -1675,7 +2036,7 @@
 
     // -------------------------------------------------------------------------
     // 9. 畫面渲染：手機搖控器視角（Phone Controller View）
-    //    掃碼後選頭像跟輸入暱稱，兩邊都完成就進入遊戲；勝負後由敗者決定是否再一局
+    //    先連線 → 再選頭像跟輸入暱稱 → 兩邊都完成就進入遊戲；勝負後由敗者決定是否再一局
     // -------------------------------------------------------------------------
     function renderControllerView(root, role) {
       const playerNum = role === 'p2' ? 2 : 1;
@@ -1688,6 +2049,32 @@
       const accentBadge = playerNum === 1
         ? 'bg-rose-100 text-rose-700 border-rose-300'
         : 'bg-sky-100 text-sky-700 border-sky-300';
+
+      // 步驟 1：尚未連線時先完成連線
+      if (!myPlayer.connected) {
+        root.innerHTML = `
+          <div class="max-w-md w-full mx-auto bg-white/95 rounded-[2rem] p-6 border-4 border-[#EFE5D2] shadow-[0_8px_0_#E6DCC8] text-center">
+            <span class="inline-block text-xs font-black px-3 py-1 rounded-full border ${accentBadge} mb-3">
+              📱 QR 掃碼連線 • 玩家 ${playerNum}
+            </span>
+            <h2 class="font-kid text-2xl font-bold text-[#2D2A32]">
+              歡迎加入房間「${ROOM_CODE}」！
+            </h2>
+            <p class="text-xs sm:text-sm text-[#6E6778] mt-2 mb-5">
+              請先確認連線，連線成功後再選擇你的動物頭像與輸入暱稱！
+            </p>
+            <button id="btn-confirm-connect" class="toy-btn w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-kid text-lg font-bold shadow-[0_5px_0_#047857] cursor-pointer">
+              🔗 確認連線，下一步選頭像與暱稱
+            </button>
+          </div>
+        `;
+        document.getElementById('btn-confirm-connect').addEventListener('click', () => {
+          markPlayerConnected(role, true);
+          controllerStep = 'setup';
+          renderAll();
+        });
+        return;
+      }
 
       if (controllerStep === 'setup') {
         const animalCardsHTML = ANIMALS.map(animal => {
@@ -1727,7 +2114,7 @@
           <div class="max-w-xl w-full mx-auto bg-white/95 rounded-[2rem] p-5 sm:p-6 border-4 border-[#EFE5D2] shadow-[0_8px_0_#E6DCC8]">
             <div class="flex items-center justify-between gap-2 mb-4">
               <span class="text-xs font-black px-3 py-1 rounded-full border ${accentBadge}">
-                📱 掃碼連線 • 玩家 ${playerNum}
+                ✓ 已連線 • 玩家 ${playerNum}
               </span>
               <button id="btn-back-to-board" class="toy-btn text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 cursor-pointer">
                 回左右雙邊畫面
@@ -1735,12 +2122,14 @@
             </div>
 
             <h2 class="font-kid text-2xl font-bold text-[#2D2A32] text-center">
-              挑選你的可愛動物頭像與暱稱！
+              已連線！現在選動物頭像與暱稱
             </h2>
             <p class="text-xs sm:text-sm text-[#6E6778] text-center mt-1 mb-4">
-              ${oppPlayer.joined
-                ? `另一邊「${escapeHTML(oppPlayer.nickname)}」已準備好，完成後立即進入遊戲！`
-                : '左右兩邊都完成設定後，就會自動進入遊戲畫面！'}
+              ${gameState.aiMode
+                ? '已啟動與 AI 對戰，完成頭像與暱稱後立即開局！'
+                : (oppPlayer.joined
+                  ? `另一邊「${escapeHTML(oppPlayer.nickname)}」已準備好，完成後立即進入遊戲！`
+                  : '左右兩邊都完成設定後，就會自動進入遊戲畫面（若 30 秒無第二位連線則自動與 AI 對戰）！')}
             </p>
 
             <!-- 動物頭像六選一 -->
@@ -1768,7 +2157,7 @@
 
             <button id="btn-enter-controller-pad" class="toy-btn w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-kid text-lg font-bold shadow-[0_5px_0_#047857] cursor-pointer flex items-center justify-center gap-2">
               <span>✓</span>
-              <span>${oppPlayer.joined ? '完成設定！開始遊戲' : '完成我的設定'}</span>
+              <span>${oppPlayer.joined || gameState.aiMode ? '完成設定！開始遊戲' : '完成我的設定'}</span>
             </button>
           </div>
         `;
@@ -1777,6 +2166,7 @@
           btn.addEventListener('click', () => {
             const animalId = btn.getAttribute('data-pick-animal');
             const nextState = JSON.parse(JSON.stringify(gameState));
+            nextState.players[playerNum].connected = true;
             nextState.players[playerNum].animalId = animalId;
             const picked = getAnimalById(animalId);
             const currentNick = nextState.players[playerNum].nickname;
@@ -1805,19 +2195,24 @@
           const finalName = rawName || `${getAnimalById(myPlayer.animalId).name}小高手`;
 
           const nextState = JSON.parse(JSON.stringify(gameState));
+          nextState.players[playerNum].connected = true;
           nextState.players[playerNum].nickname = finalName;
           nextState.players[playerNum].joined = true;
+          if (!nextState.players[otherNum].connected && !nextState.aiMode && !nextState.soloConnectedAt) {
+            nextState.soloConnectedAt = Date.now();
+          }
           const startedNow = checkAndStartGameIfReady(nextState);
           savePersistedState(nextState);
 
           controllerStep = 'pad';
           SoundFX.place();
           renderAll();
+          maybeTriggerAIMove();
 
           if (startedNow) {
-            showToast('兩邊都完成囉！正式進入遊戲！', 'success');
+            showToast('設定完成！正式進入遊戲！', 'success');
           } else {
-            showToast(`已儲存「${finalName}」，等待另一邊也完成設定！`, 'info');
+            showToast(`已儲存「${finalName}」，等待另一邊連線設定（30 秒未連線將自動與 AI 對戰）！`, 'info');
           }
         });
 
@@ -1847,7 +2242,7 @@
                   <span class="text-[11px] font-black px-2 py-0.5 rounded-full border ${accentBadge}">玩家 ${playerNum}</span>
                   <span class="text-xs font-bold ${isMyTurn ? 'text-emerald-600' : 'text-[#7D7688]'}">
                     ${gameState.phase !== 'playing'
-                      ? '⏳ 等待另一邊完成設定'
+                      ? (gameState.aiMode ? '🤖 AI 準備中' : '⏳ 等待另一邊完成設定')
                       : (gameState.winner
                         ? (isLoser ? '👉 敗者請決定是否再一局' : '本局已結束')
                         : (isMyTurn ? '✨ 輪到你出招！' : `⏳ 等待 ${escapeHTML(oppPlayer.nickname)}`))}
@@ -1993,11 +2388,12 @@
     // -------------------------------------------------------------------------
     function switchToController(role = 'p1') {
       activeView = role === 'p2' ? 'p2' : 'p1';
+      markPlayerConnected(activeView, true);
       const pNum = activeView === 'p2' ? 2 : 1;
       controllerStep = gameState.players[pNum].joined ? 'pad' : 'setup';
       closeQRModal();
       renderAll();
-      showToast(`已切換成「玩家 ${pNum}」畫面！`, 'info');
+      showToast(`已連線為「玩家 ${pNum}」，請決定頭像與暱稱！`, 'info');
     }
 
     function switchToBoard() {
@@ -2006,8 +2402,17 @@
     }
 
     function buildJoinURL(role) {
-      const base = `${window.location.origin}${window.location.pathname}`;
-      return `${base}?room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(role)}`;
+      const href = window.location.href;
+      // 保持網址精簡（只帶 room 與 role），避免完整棋盤 state 編碼過長導致 QR 碼密度過高或超過容量上限
+      if (href.startsWith('http://') || href.startsWith('https://')) {
+        const u = new URL(href);
+        u.searchParams.set('room', ROOM_CODE);
+        u.searchParams.set('role', role);
+        return u.toString();
+      }
+      // 針對 blob: / file: / srcdoc: 預覽環境，產生簡短可辨識的連線字串
+      const cleanBase = href.split('#')[0].split('?')[0] || 'animal_gomoku.html';
+      return `${cleanBase}?room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(role)}#room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(role)}`;
     }
 
     function openQRModal(defaultRole = 'p1') {
@@ -2214,6 +2619,7 @@
 
     // 初始化渲染
     renderAll();
+    maybeTriggerAIMove();
   </script>
 </body>
 </html>
