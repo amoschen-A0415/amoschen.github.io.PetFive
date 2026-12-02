@@ -54,17 +54,17 @@
     /* Aim cursor pulse animation */
     @keyframes aimPulse {
       0%, 100% {
-        transform: scale(0.92);
-        box-shadow: 0 0 0 0 rgba(255, 107, 107, 0.55);
+        transform: scale(0.94);
+        box-shadow: 0 0 0 0 rgba(255, 59, 92, 0.75), inset 0 0 0 3px rgba(255, 255, 255, 0.9);
       }
       50% {
-        transform: scale(1.06);
-        box-shadow: 0 0 0 8px rgba(255, 107, 107, 0);
+        transform: scale(1.1);
+        box-shadow: 0 0 0 11px rgba(255, 59, 92, 0), inset 0 0 0 4px rgba(255, 255, 255, 1);
       }
     }
 
     .aim-cursor {
-      animation: aimPulse 1.25s infinite ease-in-out;
+      animation: aimPulse 0.9s infinite ease-in-out;
     }
 
     /* Stone pop-in animation */
@@ -161,25 +161,17 @@
     /* Active player avatar glow & vibration on turn */
     @keyframes activeTurnGlowVibrate {
       0%, 100% {
-        transform: translate(0, 0) scale(1.04);
-        box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.7), 0 0 22px rgba(245, 158, 11, 0.85);
+        transform: scale(0.94);
+        box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.65), 0 0 14px rgba(245, 158, 11, 0.75);
       }
-      20% {
-        transform: translate(-2px, 1px) scale(1.06);
-      }
-      40% {
-        transform: translate(2px, -1px) scale(1.05);
-      }
-      60% {
-        transform: translate(-2px, -1px) scale(1.06);
-      }
-      80% {
-        transform: translate(2px, 1px) scale(1.05);
+      50% {
+        transform: scale(1.24);
+        box-shadow: 0 0 0 7px rgba(251, 191, 36, 0.95), 0 0 30px rgba(245, 158, 11, 1);
       }
     }
 
     .active-turn-avatar {
-      animation: activeTurnGlowVibrate 0.75s infinite ease-in-out;
+      animation: activeTurnGlowVibrate 0.85s infinite ease-in-out;
     }
 
     /* Board impact shake when placing a stone */
@@ -384,7 +376,7 @@
       </p>
 
       <div class="bg-amber-50/90 border-2 border-amber-200 rounded-2xl p-3.5 text-sm font-black text-amber-900">
-        ⏳ <span id="win-countdown-sec">5</span> 秒後自動回到 QR 掃碼畫面...
+        ⏳ <span id="win-countdown-sec">10</span> 秒後開新局等待雙方加入...
       </div>
     </div>
   </div>
@@ -1654,7 +1646,7 @@
         clearInterval(postWinCountdownTimer);
         postWinCountdownTimer = null;
       }
-      const deadline = gameState.endCountdownDeadline || (Date.now() + 5000);
+      const deadline = gameState.endCountdownDeadline || (Date.now() + 10000);
       const updateSecLabel = () => {
         const sec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
         const modalSecEl = document.getElementById('win-countdown-sec');
@@ -1688,7 +1680,7 @@
         controllerStep = 'setup';
       }
       renderAll();
-      showToast('已回到 QR 掃碼畫面，歡迎重新掃碼連線對戰！', 'info');
+      showToast('已開啟新局並回到 QR 掃碼畫面，等待雙方加入！', 'info');
     }
 
     /**
@@ -1742,7 +1734,7 @@
         nextState.winner = activePlayerNum;
         nextState.loser = loserNum;
         nextState.rematchDecision = 'countdown';
-        nextState.endCountdownDeadline = Date.now() + 5000;
+        nextState.endCountdownDeadline = Date.now() + 10000;
         nextState.winningLine = winLine;
         nextState.players[activePlayerNum].score += 1;
         savePersistedState(nextState);
@@ -1760,10 +1752,10 @@
         nextState.winner = 'draw';
         nextState.loser = null;
         nextState.rematchDecision = 'countdown';
-        nextState.endCountdownDeadline = Date.now() + 5000;
+        nextState.endCountdownDeadline = Date.now() + 10000;
         savePersistedState(nextState);
         SoundFX.hint();
-        showToast('棋盤滿啦！5 秒後將自動回到 QR 掃碼畫面！', 'info');
+        showToast('棋盤滿啦！10 秒後將開新局等待雙方加入！', 'info');
         renderAll();
         triggerBoardImpactEffect(r, c, activePlayerNum);
         openWinModal(null, null);
@@ -1965,7 +1957,7 @@
       const countdown = getCountdownSeconds();
 
       root.innerHTML = `
-        <div class="flex-1 flex flex-col gap-3">
+        <div class="flex-1 flex flex-col gap-3 relative">
           <!-- 頂部提示條 -->
           <div class="bg-white/95 rounded-3xl px-4 py-3 border-2 border-[#EFE5D2] shadow-[0_3px_0_#E6DCC8] flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1979,11 +1971,6 @@
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              ${countdown !== null ? `
-                <span class="text-xs font-black px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
-                  🤖 ${countdown} 秒後自動對戰 AI
-                </span>
-              ` : ''}
               <span class="text-xs font-bold px-3 py-1 rounded-full ${p1.joined ? 'bg-emerald-100 text-emerald-700' : (p1.connected ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700')}">
                 左邊玩家 1：${p1.joined ? '已完成 ✓' : (p1.connected ? '已連線·待選頭像暱稱' : '待 QR 連線')}
               </span>
@@ -1992,6 +1979,23 @@
               </span>
             </div>
           </div>
+
+          ${countdown !== null ? `
+            <!-- 一人掃碼加入後，在螢幕中間顯示 30 秒倒計時 -->
+            <div class="fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-4">
+              <div class="bg-white/95 backdrop-blur-md border-4 border-amber-400 rounded-[2.2rem] px-7 py-5 shadow-2xl text-center max-w-sm w-full">
+                <div class="text-xs font-black uppercase tracking-wider text-amber-700 bg-amber-100 px-3 py-1 rounded-full inline-block mb-1.5">
+                  ⏳ 等待第二位玩家加入
+                </div>
+                <div class="font-kid text-5xl sm:text-6xl font-black text-rose-600 leading-none my-1">
+                  ${countdown}<span class="text-xl font-bold text-[#2D2A32] ml-1">秒</span>
+                </div>
+                <p class="text-xs sm:text-sm font-bold text-[#4B4654] mt-1">
+                  倒數結束若無第二位加入，將自動與 AI 對戰！
+                </p>
+              </div>
+            </div>
+          ` : ''}
 
           <!-- 左右邊螢幕主體（左邊玩家 1 / 右邊玩家 2） -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
@@ -2103,7 +2107,7 @@
           }
 
           const cursorRing = isCursor
-            ? `aim-cursor ring-4 ${gameState.currentTurn === 1 ? 'ring-rose-500 bg-rose-100/70' : 'ring-sky-500 bg-sky-100/70'} z-10`
+            ? `aim-cursor ring-4 sm:ring-[5px] ${gameState.currentTurn === 1 ? 'ring-rose-600 bg-rose-200/90 shadow-[0_0_0_3px_#FFE4E6]' : 'ring-sky-600 bg-sky-200/90 shadow-[0_0_0_3px_#E0F2FE]'} z-20`
             : '';
 
           const lastMoveDot = isLast && !isCursor
@@ -2119,8 +2123,9 @@
               data-r="${r}"
               data-c="${c}"
               aria-label="第 ${r + 1} 列第 ${c + 1} 格"
-              class="board-cell aspect-square w-full rounded-xl sm:rounded-2xl bg-[#FFF6E0]/95 border border-[#E5C68B]/80 shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative transition-all ${winCellHighlight} ${cursorRing} ${lastMoveDot}"
+              class="board-cell aspect-square w-full rounded-xl sm:rounded-2xl bg-[#FFF6E0]/95 border ${isCursor ? 'border-2 border-white' : 'border-[#E5C68B]/80'} shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative transition-all ${winCellHighlight} ${cursorRing} ${lastMoveDot}"
             >
+              ${isCursor ? `<span class="pointer-events-none absolute -top-2.5 -right-2.5 z-30 px-1.5 py-0.5 rounded-full text-[10px] font-black text-white ${gameState.currentTurn === 1 ? 'bg-rose-600' : 'bg-sky-600'} shadow">選中</span>` : ''}
               ${stoneContent}
             </div>
           `;
@@ -2129,7 +2134,7 @@
 
       const initCountdownSec = gameState.endCountdownDeadline
         ? Math.max(0, Math.ceil((gameState.endCountdownDeadline - Date.now()) / 1000))
-        : 5;
+        : 10;
 
       root.innerHTML = `
         <!-- 精簡上方狀態列，讓 9x9 棋盤最大化 -->
@@ -2604,7 +2609,7 @@
 
       const sec = gameState.endCountdownDeadline
         ? Math.max(0, Math.ceil((gameState.endCountdownDeadline - Date.now()) / 1000))
-        : 5;
+        : 10;
       if (secEl) secEl.textContent = String(sec);
 
       const modal = document.getElementById('win-modal');
