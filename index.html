@@ -860,7 +860,7 @@
       }
       checkSoloTimeoutForAI();
       updateLobbyCountdownUI();
-    }, 250);
+    }, 100);
     /**
      * 玩家透過 QR 碼或連線按鈕完成「連線」
      */
@@ -1985,11 +1985,13 @@
     // -------------------------------------------------------------------------
     function getCountdownSeconds() {
       if (gameState.aiMode || gameState.phase === 'playing') return null;
-      const p1Conn = gameState.players[1].connected;
-      const p2Conn = gameState.players[2].connected;
+      const p1Conn = Boolean(gameState.players[1].connected);
+      const p2Conn = Boolean(gameState.players[2].connected);
       if ((p1Conn && !p2Conn) || (!p1Conn && p2Conn)) {
-        const startTs = gameState.soloConnectedAt || Date.now();
-        return Math.max(0, Math.ceil((30000 - (Date.now() - startTs)) / 1000));
+        if (!gameState.soloConnectedAt) {
+          gameState.soloConnectedAt = Date.now();
+        }
+        return Math.max(0, Math.ceil((30000 - (Date.now() - gameState.soloConnectedAt)) / 1000));
       }
       return null;
     }
@@ -2001,11 +2003,17 @@
       const tipEl = document.getElementById('lobby-countdown-tip');
 
       if (countdown === null) {
-        if (overlay) overlay.classList.add('hidden');
+        if (overlay) {
+          overlay.classList.add('hidden');
+          overlay.classList.remove('flex');
+        }
         return;
       }
 
-      if (overlay) overlay.classList.remove('hidden');
+      if (overlay) {
+        overlay.classList.remove('hidden');
+        overlay.classList.add('flex');
+      }
       if (secEl) secEl.textContent = String(countdown);
       if (tipEl) {
         tipEl.textContent = `⏳ 已有一方連線，若 ${countdown} 秒內無第二位連線，將自動進入「與 AI 對戰」！`;
@@ -2042,7 +2050,7 @@
           </div>
 
           <!-- 一人掃碼加入後，在螢幕中間顯示 30 秒倒計時 -->
-          <div id="solo-countdown-overlay" class="${countdown !== null ? '' : 'hidden'} fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-4">
+          <div id="solo-countdown-overlay" class="${countdown !== null ? 'flex' : 'hidden'} fixed inset-0 z-40 pointer-events-none items-center justify-center p-4">
             <div class="bg-white/95 backdrop-blur-md border-4 border-amber-400 rounded-[2.2rem] px-7 py-5 shadow-2xl text-center max-w-sm w-full">
               <div class="text-xs font-black uppercase tracking-wider text-amber-700 bg-amber-100 px-3 py-1 rounded-full inline-block mb-1.5">
                 ⏳ 等待第二位玩家加入
@@ -2055,23 +2063,6 @@
               </p>
             </div>
           </div>
-
-          ${countdown !== null ? `
-            <!-- 一人掃碼加入後，在螢幕中間顯示 30 秒倒計時 -->
-            <div class="fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-4">
-              <div class="bg-white/95 backdrop-blur-md border-4 border-amber-400 rounded-[2.2rem] px-7 py-5 shadow-2xl text-center max-w-sm w-full">
-                <div class="text-xs font-black uppercase tracking-wider text-amber-700 bg-amber-100 px-3 py-1 rounded-full inline-block mb-1.5">
-                  ⏳ 等待第二位玩家加入
-                </div>
-                <div class="font-kid text-5xl sm:text-6xl font-black text-rose-600 leading-none my-1">
-                  ${countdown}<span class="text-xl font-bold text-[#2D2A32] ml-1">秒</span>
-                </div>
-                <p class="text-xs sm:text-sm font-bold text-[#4B4654] mt-1">
-                  倒數結束若無第二位加入，將自動與 AI 對戰！
-                </p>
-              </div>
-            </div>
-          ` : ''}
 
           <!-- 左右邊螢幕主體（左邊玩家 1 / 右邊玩家 2） -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
@@ -2176,7 +2167,7 @@
             const animalObj = getAnimalById(playerObj.animalId);
             const exprClass = getStoneExpressionClass(r, c);
             stoneContent = `
-              <div class="w-[92%] h-[92%] rounded-full stone-pop ${exprClass} flex items-center justify-center ${isWin ? 'win-stone ring-4 ring-amber-400 bg-amber-100/90' : ''}">
+              <div class="w-full h-full rounded-full stone-pop ${exprClass} flex items-center justify-center ${isWin ? 'win-stone ring-4 ring-amber-400 bg-amber-100/90' : ''}">
                 ${renderAnimalSVG(animalObj.id, pNum, true)}
               </div>
             `;
@@ -2199,7 +2190,7 @@
               data-r="${r}"
               data-c="${c}"
               aria-label="第 ${r + 1} 列第 ${c + 1} 格"
-              class="board-cell aspect-square w-full rounded-xl sm:rounded-2xl bg-[#FFF6E0]/95 border ${isCursor ? 'border-2 border-white' : 'border-[#E5C68B]/80'} shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative transition-all ${winCellHighlight} ${cursorRing} ${lastMoveDot}"
+              class="board-cell aspect-square w-full ${stone ? 'p-0' : 'p-0.5'} rounded-xl sm:rounded-2xl bg-[#FFF6E0]/95 border ${isCursor ? 'border-2 border-white' : 'border-[#E5C68B]/80'} shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative transition-all ${winCellHighlight} ${cursorRing} ${lastMoveDot}"
             >
               ${isCursor ? `<span class="pointer-events-none absolute -top-2.5 -right-2.5 z-30 px-1.5 py-0.5 rounded-full text-[10px] font-black text-white ${gameState.currentTurn === 1 ? 'bg-rose-600' : 'bg-sky-600'} shadow">選中</span>` : ''}
               ${stoneContent}
@@ -2283,7 +2274,7 @@
 
         <!-- 9x9 棋盤最大化置中 -->
         <div class="flex-1 min-h-0 w-full flex items-center justify-center">
-          <div id="gomoku-board-frame" class="w-full max-w-[min(94vw,76vh,780px)] bg-[#F7DFA8] p-2.5 sm:p-4 rounded-[2rem] border-4 border-[#DFB972] shadow-[0_8px_0_#C99D4E]">
+          <div id="gomoku-board-frame" class="w-full max-w-[min(94vw,76vh,780px)] bg-[#F7DFA8] p-2 sm:p-3 rounded-[2rem] border-4 border-[#DFB972] shadow-[0_8px_0_#C99D4E]">
             <div class="grid ${cellGapClass}" style="grid-template-columns: repeat(${size}, minmax(0, 1fr));">
               ${cellsHTML}
             </div>
