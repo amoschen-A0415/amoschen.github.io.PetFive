@@ -123,6 +123,106 @@
       animation: winGlow 0.9s infinite ease-in-out;
     }
 
+    /* Active player avatar glow & vibration on turn */
+    @keyframes activeTurnGlowVibrate {
+      0%, 100% {
+        transform: translate(0, 0) scale(1.04);
+        box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.7), 0 0 22px rgba(245, 158, 11, 0.85);
+      }
+      20% {
+        transform: translate(-2px, 1px) scale(1.06);
+      }
+      40% {
+        transform: translate(2px, -1px) scale(1.05);
+      }
+      60% {
+        transform: translate(-2px, -1px) scale(1.06);
+      }
+      80% {
+        transform: translate(2px, 1px) scale(1.05);
+      }
+    }
+
+    .active-turn-avatar {
+      animation: activeTurnGlowVibrate 0.75s infinite ease-in-out;
+    }
+
+    /* Board impact shake when placing a stone */
+    @keyframes boardImpactShake {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      20% { transform: translate(-5px, 3px) rotate(-0.4deg); }
+      40% { transform: translate(5px, -3px) rotate(0.4deg); }
+      60% { transform: translate(-4px, -2px) rotate(-0.25deg); }
+      80% { transform: translate(3px, 2px) rotate(0.25deg); }
+    }
+
+    .board-impact-shake {
+      animation: boardImpactShake 0.28s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    }
+
+    /* Mini burst particles at placement position */
+    @keyframes miniBurstFly {
+      0% {
+        transform: translate(-50%, -50%) scale(0.4);
+        opacity: 1;
+      }
+      100% {
+        transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.15);
+        opacity: 0;
+      }
+    }
+
+    .mini-burst-dot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 9px;
+      height: 9px;
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 30;
+      animation: miniBurstFly 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Anthropomorphic stone expressions (blink / look left / look right / happy bounce) */
+    @keyframes stoneLookLeft {
+      0%, 100% { transform: translateX(0px); }
+      25%, 70% { transform: translateX(-2.6px); }
+    }
+
+    @keyframes stoneLookRight {
+      0%, 100% { transform: translateX(0px); }
+      25%, 70% { transform: translateX(2.6px); }
+    }
+
+    @keyframes stoneHappyNod {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      35% { transform: translateY(-2.2px) rotate(-4deg); }
+      70% { transform: translateY(-1px) rotate(4deg); }
+    }
+
+    @keyframes stoneBlinkLid {
+      0%, 84%, 100% { transform: scaleY(0); opacity: 0; }
+      88%, 96% { transform: scaleY(1); opacity: 1; }
+    }
+
+    .stone-anim-look-left .stone-face-group {
+      animation: stoneLookLeft 3.4s infinite ease-in-out;
+    }
+
+    .stone-anim-look-right .stone-face-group {
+      animation: stoneLookRight 3.6s infinite ease-in-out;
+    }
+
+    .stone-anim-happy .stone-face-group {
+      animation: stoneHappyNod 2.8s infinite ease-in-out;
+    }
+
+    .stone-blink-lid {
+      transform-origin: center 51px;
+      animation: stoneBlinkLid 4.2s infinite ease-in-out;
+    }
+
     /* Custom scrollbar for drawers/modals */
     ::-webkit-scrollbar {
       width: 8px;
@@ -308,13 +408,17 @@
     ];
 
     const BOARD_SIZES = [
-      { size: 9, label: '9×9 輕鬆盤', desc: '適合快速對戰' },
-      { size: 11, label: '11×11 進階盤', desc: '中等棋盤大小' },
-      { size: 13, label: '13×13 大棋盤', desc: '完整連線挑戰' }
+      { size: 15, label: '15×15 標準盤', desc: '五子棋標準棋盤' }
     ];
 
     function getAnimalById(id) {
       return ANIMALS.find(a => a.id === id) || ANIMALS[0];
+    }
+
+    function getStoneExpressionClass(r, c) {
+      const expressions = ['stone-anim-look-left', 'stone-anim-look-right', 'stone-anim-happy'];
+      const seed = ((r * 17 + c * 31 + (gameState.lastMove ? gameState.lastMove.r + gameState.lastMove.c : 0)) % expressions.length + expressions.length) % expressions.length;
+      return expressions[seed];
     }
 
     function generateRoomCode() {
@@ -419,23 +523,26 @@
             colorLight: '#FFFFFF',
             correctLevel: window.QRCode.CorrectLevel.M
           });
-          return;
-        } catch (e) {}
+        } catch (e) {
+          containerEl.innerHTML = QRCodeGenerator.toSVG(joinUrl, pxSize);
+        }
+      } else {
+        containerEl.innerHTML = QRCodeGenerator.toSVG(joinUrl, pxSize);
       }
-      containerEl.innerHTML = QRCodeGenerator.toSVG(joinUrl, pxSize);
     }
 
-    function createEmptyBoard(size) {
+    function createEmptyBoard(size = 15) {
       return Array.from({ length: size }, () => Array(size).fill(null));
     }
 
-    function createInitialState(boardSize = 9) {
-      const center = Math.floor(boardSize / 2);
+    function createInitialState(boardSize = 15) {
+      const targetSize = 15;
+      const center = Math.floor(targetSize / 2);
       return {
         roomCode: ROOM_CODE,
         phase: 'lobby', // 'lobby'（左右雙邊連線與設定） | 'playing'（正式對戰）
-        boardSize,
-        board: createEmptyBoard(boardSize),
+        boardSize: targetSize,
+        board: createEmptyBoard(targetSize),
         currentTurn: 1, // 1 = Player 1, 2 = Player 2
         cursor: { r: center, c: center },
         lastMove: null, // { r, c, player }
@@ -446,6 +553,7 @@
         helperEnabled: true,
         aiMode: false,
         aiPlayerNum: null, // 1 or 2 when aiMode is true
+        aiStrength: 55,
         soloConnectedAt: null, // timestamp when only one player connected
         players: {
           1: {
@@ -470,18 +578,23 @@
     }
 
     function normalizeState(parsed) {
-      const base = createInitialState(parsed.boardSize || 9);
-      const merged = Object.assign(base, parsed);
+      const base = createInitialState(15);
+      const merged = Object.assign(base, parsed || {});
       merged.roomCode = ROOM_CODE;
+      merged.boardSize = 15;
+      if (!Array.isArray(merged.board) || merged.board.length !== 15) {
+        merged.board = createEmptyBoard(15);
+      }
       if (!merged.phase) merged.phase = 'lobby';
       if (typeof merged.loser === 'undefined') merged.loser = null;
       if (typeof merged.rematchDecision === 'undefined') merged.rematchDecision = null;
       if (typeof merged.aiMode === 'undefined') merged.aiMode = false;
       if (typeof merged.aiPlayerNum === 'undefined') merged.aiPlayerNum = null;
+      if (typeof merged.aiStrength === 'undefined') merged.aiStrength = 55;
       if (typeof merged.soloConnectedAt === 'undefined') merged.soloConnectedAt = null;
       merged.players = {
-        1: Object.assign(base.players[1], (parsed.players && parsed.players[1]) || {}),
-        2: Object.assign(base.players[2], (parsed.players && parsed.players[2]) || {})
+        1: Object.assign(base.players[1], (parsed && parsed.players && parsed.players[1]) || {}),
+        2: Object.assign(base.players[2], (parsed && parsed.players && parsed.players[2]) || {})
       };
       return merged;
     }
@@ -806,9 +919,10 @@
     }
 
     function startPlayingState(state) {
-      const center = Math.floor(state.boardSize / 2);
+      state.boardSize = 15;
+      const center = Math.floor(15 / 2);
       state.phase = 'playing';
-      state.board = createEmptyBoard(state.boardSize);
+      state.board = createEmptyBoard(15);
       state.currentTurn = 1;
       state.cursor = { r: center, c: center };
       state.lastMove = null;
@@ -909,17 +1023,22 @@
 
       return `
         <svg viewBox="0 0 100 100" class="w-full h-full overflow-visible">
-          ${earsAndFeatures}
-          <!-- Cute eyes -->
-          <circle cx="38" cy="51" r="4.5" fill="#1F2937" />
-          <circle cx="62" cy="51" r="4.5" fill="#1F2937" />
-          <circle cx="36.5" cy="49.5" r="1.6" fill="#FFFFFF" />
-          <circle cx="60.5" cy="49.5" r="1.6" fill="#FFFFFF" />
-          <!-- Rosy cheeks -->
-          <ellipse cx="30" cy="59" rx="5.5" ry="3.5" fill="${a.cheek}" opacity="0.75" />
-          <ellipse cx="70" cy="59" rx="5.5" ry="3.5" fill="${a.cheek}" opacity="0.75" />
-          <!-- Happy smile -->
-          <path d="M 43 67 Q 50 73 57 67" fill="none" stroke="#374151" stroke-width="2.8" stroke-linecap="round" />
+          <g class="stone-face-group">
+            ${earsAndFeatures}
+            <!-- Cute eyes -->
+            <circle cx="38" cy="51" r="4.5" fill="#1F2937" />
+            <circle cx="62" cy="51" r="4.5" fill="#1F2937" />
+            <circle cx="36.5" cy="49.5" r="1.6" fill="#FFFFFF" />
+            <circle cx="60.5" cy="49.5" r="1.6" fill="#FFFFFF" />
+            <!-- Anthropomorphic blink eyelids -->
+            <path class="stone-blink-lid" d="M 32.5 51 Q 38 47 43.5 51 Q 38 55 32.5 51 Z" fill="${a.bg}" stroke="#1F2937" stroke-width="2" />
+            <path class="stone-blink-lid" d="M 56.5 51 Q 62 47 67.5 51 Q 62 55 56.5 51 Z" fill="${a.bg}" stroke="#1F2937" stroke-width="2" />
+            <!-- Rosy cheeks -->
+            <ellipse cx="30" cy="59" rx="5.5" ry="3.5" fill="${a.cheek}" opacity="0.75" />
+            <ellipse cx="70" cy="59" rx="5.5" ry="3.5" fill="${a.cheek}" opacity="0.75" />
+            <!-- Happy smile -->
+            <path d="M 43 67 Q 50 73 57 67" fill="none" stroke="#374151" stroke-width="2.8" stroke-linecap="round" />
+          </g>
           ${showBadge ? `
             <g transform="translate(72, 72)">
               <circle cx="14" cy="14" r="14" fill="${badgeColor}" stroke="#FFFFFF" stroke-width="3" />
@@ -1459,39 +1578,39 @@
         piece.style.animationDuration = `${2.2 + Math.random() * 1.8}s`;
         piece.style.animationDelay = `${Math.random() * 0.45}s`;
         document.body.appendChild(piece);
-        setTimeout(() => piece.remove(), 4500);
+        setTimeout(() => piece.remove(), 4200);
       }
     }
 
-    // -------------------------------------------------------------------------
-    // 7. 核心遊戲動作：移動游標（上下左右）與「起手無回！下棋」
-    // -------------------------------------------------------------------------
-    function moveCursor(dr, dc, actorRole = null) {
-      if (gameState.phase !== 'playing' || gameState.winner) return;
-
-      const size = gameState.boardSize;
-      const nextR = Math.max(0, Math.min(size - 1, gameState.cursor.r + dr));
-      const nextC = Math.max(0, Math.min(size - 1, gameState.cursor.c + dc));
-
-      if (nextR === gameState.cursor.r && nextC === gameState.cursor.c) {
-        SoundFX.blocked();
-        return;
+    function triggerBoardImpactEffect(r, c, playerNum) {
+      const boardFrame = document.getElementById('gomoku-board-frame');
+      if (boardFrame) {
+        boardFrame.classList.remove('board-impact-shake');
+        void boardFrame.offsetWidth;
+        boardFrame.classList.add('board-impact-shake');
       }
 
-      const nextState = JSON.parse(JSON.stringify(gameState));
-      nextState.cursor = { r: nextR, c: nextC };
-      savePersistedState(nextState);
-      SoundFX.move();
-    }
+      const targetCell = document.querySelector(`.board-cell[data-r="${r}"][data-c="${c}"]`);
+      if (!targetCell) return;
 
-    function setCursorTo(r, c) {
-      if (gameState.phase !== 'playing' || gameState.winner) return;
-      const size = gameState.boardSize;
-      if (r < 0 || r >= size || c < 0 || c >= size) return;
-      const nextState = JSON.parse(JSON.stringify(gameState));
-      nextState.cursor = { r, c };
-      savePersistedState(nextState);
-      SoundFX.move();
+      const burstColors = playerNum === 1
+        ? ['#FB7185', '#FBBF24', '#F97316', '#FDE047', '#FFFFFF']
+        : ['#38BDF8', '#34D399', '#FBBF24', '#A78BFA', '#FFFFFF'];
+
+      const count = 10;
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count;
+        const dist = 24 + (i % 2) * 10;
+        const dx = `${Math.round(Math.cos(angle) * dist)}px`;
+        const dy = `${Math.round(Math.sin(angle) * dist)}px`;
+        const dot = document.createElement('span');
+        dot.className = 'mini-burst-dot';
+        dot.style.setProperty('--dx', dx);
+        dot.style.setProperty('--dy', dy);
+        dot.style.backgroundColor = burstColors[i % burstColors.length];
+        targetCell.appendChild(dot);
+        setTimeout(() => dot.remove(), 500);
+      }
     }
 
     /**
@@ -1548,6 +1667,7 @@
         SoundFX.win();
         launchConfetti();
         renderAll();
+        triggerBoardImpactEffect(r, c, activePlayerNum);
         openWinModal(activePlayerNum, loserNum);
         return;
       }
@@ -1560,6 +1680,7 @@
         SoundFX.hint();
         showToast('棋盤滿啦！平手也是超棒的友誼賽！', 'info');
         renderAll();
+        triggerBoardImpactEffect(r, c, activePlayerNum);
         return;
       }
 
@@ -1567,156 +1688,136 @@
       nextState.currentTurn = activePlayerNum === 1 ? 2 : 1;
       savePersistedState(nextState);
       SoundFX.place();
+      renderAll();
+      triggerBoardImpactEffect(r, c, activePlayerNum);
       showToast(`起手無回！${gameState.players[activePlayerNum].nickname} 落子完成！`, 'success');
       maybeTriggerAIMove();
     }
 
-    /**
-     * AI 智慧選點（AI 程度介於 30-80%，依強度決定最佳落子機率與反應）
-     */
-    let aiMoveTimer = null;
+    function moveCursor(dr, dc, actorRole = null) {
+      if (gameState.phase !== 'playing' || gameState.winner) return;
+      const activePlayerNum = gameState.currentTurn;
+      if (gameState.aiMode && activePlayerNum === gameState.aiPlayerNum && actorRole !== 'ai') return;
+      if (actorRole === 'p1' && activePlayerNum !== 1) return;
+      if (actorRole === 'p2' && activePlayerNum !== 2) return;
+
+      const size = gameState.boardSize || 15;
+      const nextState = JSON.parse(JSON.stringify(gameState));
+      nextState.cursor.r = Math.max(0, Math.min(size - 1, nextState.cursor.r + dr));
+      nextState.cursor.c = Math.max(0, Math.min(size - 1, nextState.cursor.c + dc));
+      savePersistedState(nextState);
+      SoundFX.move();
+      renderAll();
+    }
+
+    let aiTurnTimer = null;
     function maybeTriggerAIMove() {
-      if (aiMoveTimer) {
-        clearTimeout(aiMoveTimer);
-        aiMoveTimer = null;
+      if (aiTurnTimer) {
+        clearTimeout(aiTurnTimer);
+        aiTurnTimer = null;
       }
       if (!gameState.aiMode || gameState.phase !== 'playing' || gameState.winner) return;
-      if (gameState.currentTurn !== gameState.aiPlayerNum) return;
+      const aiNum = gameState.aiPlayerNum || 2;
+      if (gameState.currentTurn !== aiNum) return;
 
-      aiMoveTimer = setTimeout(() => {
-        if (!gameState.aiMode || gameState.phase !== 'playing' || gameState.winner) return;
-        if (gameState.currentTurn !== gameState.aiPlayerNum) return;
+      aiTurnTimer = setTimeout(() => {
+        if (!gameState.aiMode || gameState.phase !== 'playing' || gameState.winner || gameState.currentTurn !== aiNum) return;
+        const size = gameState.boardSize || 15;
+        const strength = Math.max(30, Math.min(80, Number(gameState.aiStrength || 55)));
+        const smartRoll = (Math.random() * 100) < strength;
 
-        const aiNum = gameState.aiPlayerNum;
-        const humanNum = aiNum === 1 ? 2 : 1;
-        const strength = Math.max(30, Math.min(80, Number(gameState.aiStrength) || 55));
-        const size = gameState.boardSize;
-        const center = Math.floor(size / 2);
-
-        const emptySpots = [];
-        let bestSpot = { r: center, c: center };
-        let bestScore = -Infinity;
-
-        const hasAnyStone = gameState.board.some(row => row.some(cell => cell !== null));
-        if (!hasAnyStone) {
-          bestSpot = { r: center, c: center };
-        } else {
-          for (let r = 0; r < size; r++) {
-            for (let c = 0; c < size; c++) {
-              if (gameState.board[r][c] !== null) continue;
-              emptySpots.push({ r, c });
-
-              let score = 0;
-              // 1. 檢查 AI 自己落子是否五連或形成長連
-              gameState.board[r][c] = aiNum;
-              if (checkWinAt(gameState.board, r, c, aiNum)) score += 100000;
-              score += evaluateLinePotential(gameState.board, r, c, aiNum) * 14;
-              gameState.board[r][c] = null;
-
-              // 2. 檢查是否能擋住玩家連線
-              gameState.board[r][c] = humanNum;
-              if (checkWinAt(gameState.board, r, c, humanNum)) score += 50000;
-              score += evaluateLinePotential(gameState.board, r, c, humanNum) * 12;
-              gameState.board[r][c] = null;
-
-              // 3. 靠近中心加分
-              const distCenter = Math.abs(r - center) + Math.abs(c - center);
-              score += Math.max(0, (size - distCenter)) * 2;
-
-              if (score > bestScore) {
-                bestScore = score;
-                bestSpot = { r, c };
-              }
-            }
+        const emptyCells = [];
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            if (gameState.board[r][c] === null) emptyCells.push({ r, c });
           }
+        }
+        if (emptyCells.length === 0) return;
 
-          // 依 AI 程度（30-80%）決定是否採用最佳策略，或挑次佳/隨機空格讓小朋友有來有往
-          const roll = Math.random() * 100;
-          if (roll > strength && emptySpots.length > 0) {
-            const nearSpots = emptySpots.filter(pt =>
-              Math.abs(pt.r - gameState.cursor.r) <= 3 && Math.abs(pt.c - gameState.cursor.c) <= 3
-            );
-            const pool = nearSpots.length > 0 ? nearSpots : emptySpots;
-            bestSpot = pool[Math.floor(Math.random() * pool.length)];
+        let chosen = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+        if (smartRoll) {
+          let bestScore = -Infinity;
+          const oppNum = aiNum === 1 ? 2 : 1;
+          for (const cell of emptyCells) {
+            let score = -Math.hypot(cell.r - Math.floor(size / 2), cell.c - Math.floor(size / 2));
+            gameState.board[cell.r][cell.c] = aiNum;
+            if (checkWinAt(gameState.board, cell.r, cell.c, aiNum)) score += 10000;
+            gameState.board[cell.r][cell.c] = null;
+
+            gameState.board[cell.r][cell.c] = oppNum;
+            if (checkWinAt(gameState.board, cell.r, cell.c, oppNum)) score += 5000;
+            gameState.board[cell.r][cell.c] = null;
+
+            if (score > bestScore) {
+              bestScore = score;
+              chosen = cell;
+            }
           }
         }
 
-        const movedState = JSON.parse(JSON.stringify(gameState));
-        movedState.cursor = { r: bestSpot.r, c: bestSpot.c };
-        savePersistedState(movedState);
+        const nextState = JSON.parse(JSON.stringify(gameState));
+        nextState.cursor = { r: chosen.r, c: chosen.c };
+        savePersistedState(nextState);
+        renderAll();
         lockInMove('ai');
       }, 650);
     }
 
-    function evaluateLinePotential(board, r, c, player) {
-      const size = board.length;
-      let total = 0;
-      for (const [dr, dc] of DIRECTIONS) {
-        let count = 1;
-        let nr = r + dr, nc = c + dc;
-        while (nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr][nc] === player) {
-          count++;
-          nr += dr;
-          nc += dc;
-        }
-        nr = r - dr; nc = c - dc;
-        while (nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr][nc] === player) {
-          count++;
-          nr -= dr;
-          nc -= dc;
-        }
-        if (count >= 4) total += 1200;
-        else if (count === 3) total += 180;
-        else if (count === 2) total += 35;
+    /**
+     * 決定下一局：若是與 AI 對戰，無論勝敗都由玩家決定；否則由敗者決定
+     */
+    function canDecideRematch(actorRole = null) {
+      if (!gameState.winner || gameState.winner === 'draw') return true;
+      if (gameState.aiMode) {
+        const humanNum = gameState.aiPlayerNum === 1 ? 2 : 1;
+        if (actorRole === 'p1' && humanNum !== 1) return false;
+        if (actorRole === 'p2' && humanNum !== 2) return false;
+        return true;
       }
-      return total;
+      if (gameState.loser) {
+        if (actorRole === 'p1' && gameState.loser !== 1) return false;
+        if (actorRole === 'p2' && gameState.loser !== 2) return false;
+      }
+      return true;
     }
 
-    /**
-     * 敗者決定再玩一局（可由敗者本人操作，或在大螢幕上由敗者決定）
-     */
     function loserAcceptRematch(actorRole = null) {
-      if (gameState.winner && gameState.winner !== 'draw' && gameState.loser) {
-        if (actorRole === 'p1' && gameState.loser !== 1) {
-          SoundFX.blocked();
-          showToast(`這局是由敗者「${gameState.players[gameState.loser].nickname}」決定是否再玩一局喔！`, 'warn');
-          return;
-        }
-        if (actorRole === 'p2' && gameState.loser !== 2) {
-          SoundFX.blocked();
-          showToast(`這局是由敗者「${gameState.players[gameState.loser].nickname}」決定是否再玩一局喔！`, 'warn');
-          return;
-        }
+      if (!canDecideRematch(actorRole)) {
+        SoundFX.blocked();
+        const deciderNum = gameState.aiMode
+          ? (gameState.aiPlayerNum === 1 ? 2 : 1)
+          : gameState.loser;
+        showToast(`這局是由「${gameState.players[deciderNum].nickname}」決定是否再玩一局喔！`, 'warn');
+        return;
       }
       resetBoardKeepPlayers();
     }
 
     /**
-     * 敗者決定不玩了 / 結束這局
+     * 決定不玩了 / 結束這局
      */
     function loserDeclineRematch(actorRole = null) {
-      if (gameState.winner && gameState.winner !== 'draw' && gameState.loser) {
-        if (actorRole === 'p1' && gameState.loser !== 1) {
-          SoundFX.blocked();
-          showToast(`這局是由敗者「${gameState.players[gameState.loser].nickname}」決定喔！`, 'warn');
-          return;
-        }
-        if (actorRole === 'p2' && gameState.loser !== 2) {
-          SoundFX.blocked();
-          showToast(`這局是由敗者「${gameState.players[gameState.loser].nickname}」決定喔！`, 'warn');
-          return;
-        }
+      if (!canDecideRematch(actorRole)) {
+        SoundFX.blocked();
+        const deciderNum = gameState.aiMode
+          ? (gameState.aiPlayerNum === 1 ? 2 : 1)
+          : gameState.loser;
+        showToast(`這局是由「${gameState.players[deciderNum].nickname}」決定喔！`, 'warn');
+        return;
       }
+      const deciderNum = gameState.aiMode
+        ? (gameState.aiPlayerNum === 1 ? 2 : 1)
+        : gameState.loser;
       const nextState = JSON.parse(JSON.stringify(gameState));
       nextState.rematchDecision = 'declined';
       savePersistedState(nextState);
       closeWinModal();
       renderAll();
-      showToast(`敗者「${gameState.players[gameState.loser].nickname}」決定先休息一下囉！`, 'info');
+      showToast(`「${gameState.players[deciderNum].nickname}」決定先休息一下囉！`, 'info');
     }
 
     function resetBoardKeepPlayers(newSize = null) {
-      const targetSize = newSize || gameState.boardSize;
+      const targetSize = 15;
       const center = Math.floor(targetSize / 2);
       const nextState = JSON.parse(JSON.stringify(gameState));
       nextState.phase = 'playing';
@@ -1732,12 +1833,13 @@
       closeWinModal();
       savePersistedState(nextState);
       SoundFX.hint();
-      showToast(`敗者決定再來一局！${targetSize}×${targetSize} 新一局開始！`, 'success');
+      showToast(`新一局開始！15×15 棋盤已準備好！`, 'success');
+      maybeTriggerAIMove();
     }
 
     function resetAllIncludingAvatars() {
       aiTimeoutToastShown = false;
-      const fresh = createInitialState(gameState.boardSize);
+      const fresh = createInitialState(15);
       fresh.helperEnabled = gameState.helperEnabled;
       fresh.phase = 'lobby';
       closeWinModal();
@@ -1879,11 +1981,13 @@
       const p1 = gameState.players[1];
       const p2 = gameState.players[2];
       const curPlayer = gameState.players[gameState.currentTurn];
+      const p1Active = !gameState.winner && gameState.currentTurn === 1;
+      const p2Active = !gameState.winner && gameState.currentTurn === 2;
 
       const winSet = new Set(gameState.winningLine.map(w => `${w.r},${w.c}`));
 
-      const size = gameState.boardSize;
-      const cellGapClass = size >= 13 ? 'gap-0.5 sm:gap-1' : 'gap-1 sm:gap-1.5';
+      const size = 15;
+      const cellGapClass = 'gap-0.5 sm:gap-[3px]';
 
       let cellsHTML = '';
       for (let r = 0; r < size; r++) {
@@ -1898,8 +2002,9 @@
             const pNum = Number(stone);
             const playerObj = gameState.players[pNum] || gameState.players[1];
             const animalObj = getAnimalById(playerObj.animalId);
+            const exprClass = getStoneExpressionClass(r, c);
             stoneContent = `
-              <div class="w-[88%] h-[88%] rounded-full stone-pop flex items-center justify-center ${isWin ? 'win-stone ring-4 ring-amber-400' : ''}">
+              <div class="w-[90%] h-[90%] rounded-full stone-pop ${exprClass} flex items-center justify-center ${isWin ? 'win-stone ring-4 ring-amber-400' : ''}">
                 ${renderAnimalSVG(animalObj.id, pNum, true)}
               </div>
             `;
@@ -1918,7 +2023,7 @@
               data-r="${r}"
               data-c="${c}"
               aria-label="第 ${r + 1} 列第 ${c + 1} 格"
-              class="board-cell aspect-square w-full rounded-xl sm:rounded-2xl bg-[#FFF6E0]/95 border border-[#E5C68B]/80 shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative transition-colors ${cursorRing} ${lastMoveDot}"
+              class="board-cell aspect-square w-full rounded-lg sm:rounded-xl bg-[#FFF6E0]/95 border border-[#E5C68B]/80 shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative transition-colors ${cursorRing} ${lastMoveDot}"
             >
               ${stoneContent}
             </div>
@@ -1927,18 +2032,20 @@
       }
 
       const loserPlayer = gameState.loser ? gameState.players[gameState.loser] : null;
+      const humanPlayer = gameState.aiMode ? gameState.players[gameState.aiPlayerNum === 1 ? 2 : 1] : null;
+      const deciderPlayer = gameState.aiMode ? humanPlayer : loserPlayer;
 
       root.innerHTML = `
         <!-- 玩家資訊列 + 當前回合提示 -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 mb-3">
           <!-- 玩家 1 卡片 -->
           <div class="lg:col-span-4 bg-white/95 rounded-3xl p-3 border-3 transition-all ${
-            gameState.currentTurn === 1 && !gameState.winner
+            p1Active
               ? 'border-rose-400 shadow-[0_5px_0_#FB7185] scale-[1.01]'
               : 'border-[#EFE5D2] shadow-[0_3px_0_#E6DCC8] opacity-90'
           } flex items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-rose-50 border-2 border-rose-200 p-1 shrink-0">
+              <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-rose-50 border-2 border-rose-200 p-1 shrink-0 ${p1Active ? 'active-turn-avatar' : ''}">
                 ${renderAnimalSVG(p1.animalId, 1, true)}
               </div>
               <div class="min-w-0">
@@ -1952,20 +2059,22 @@
             </div>
           </div>
 
-          <!-- 中央回合與勝負/敗者決定提示 -->
+          <!-- 中央回合與勝負/決定提示 -->
           <div class="lg:col-span-4 bg-gradient-to-b from-amber-50 to-white rounded-3xl p-3 border-3 border-amber-200 shadow-[0_4px_0_#FCD34D] flex flex-col justify-center items-center text-center">
             ${gameState.winner ? `
               <div class="text-xs font-bold text-amber-700 uppercase tracking-wider">本局結束</div>
               <div class="font-kid text-lg sm:text-xl font-bold text-emerald-700 mt-0.5">
                 ${gameState.winner === 'draw' ? '🤝 可愛平手局！' : `🏆 ${escapeHTML(gameState.players[gameState.winner].nickname)} 獲勝！`}
               </div>
-              ${loserPlayer ? `
+              ${deciderPlayer ? `
                 <div class="text-xs font-bold text-[#4A4453] mt-1">
-                  由敗者「${escapeHTML(loserPlayer.nickname)}」決定是否再一局
+                  ${gameState.aiMode
+                    ? `與 AI 對戰：由玩家「${escapeHTML(deciderPlayer.nickname)}」決定下一局`
+                    : `由敗者「${escapeHTML(deciderPlayer.nickname)}」決定是否再一局`}
                 </div>
                 <div class="flex flex-wrap items-center justify-center gap-2 mt-2">
                   <button id="board-loser-yes" class="toy-btn bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-1.5 rounded-full shadow-[0_3px_0_#047857] cursor-pointer">
-                    🔄 敗者決定：再玩一局
+                    🔄 再玩一局
                   </button>
                   <button id="board-loser-no" class="toy-btn bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer">
                     先不玩了
@@ -1978,25 +2087,25 @@
               `}
             ` : `
               <div class="flex items-center gap-2">
-                <span class="w-7 h-7 rounded-full inline-block">${renderAnimalSVG(curPlayer.animalId, gameState.currentTurn, false)}</span>
+                <span class="w-8 h-8 rounded-full inline-block active-turn-avatar">${renderAnimalSVG(curPlayer.animalId, gameState.currentTurn, false)}</span>
                 <span class="font-kid text-base sm:text-lg font-bold text-[#2D2A32]">
                   輪到 <span class="${gameState.currentTurn === 1 ? 'text-rose-600' : 'text-sky-600'}">${escapeHTML(curPlayer.nickname)}</span> 出招！
                 </span>
               </div>
               <p class="text-xs text-[#6E6778] mt-1 font-medium leading-snug">
-                請用手機控制器上下左右移動並按「起手無回！下棋」
+                15×15 棋盤 • 請用手機控制器上下左右移動並按「起手無回！下棋」
               </p>
             `}
           </div>
 
           <!-- 玩家 2 卡片 -->
           <div class="lg:col-span-4 bg-white/95 rounded-3xl p-3 border-3 transition-all ${
-            gameState.currentTurn === 2 && !gameState.winner
+            p2Active
               ? 'border-sky-400 shadow-[0_5px_0_#38BDF8] scale-[1.01]'
               : 'border-[#EFE5D2] shadow-[0_3px_0_#E6DCC8] opacity-90'
           } flex items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-sky-50 border-2 border-sky-200 p-1 shrink-0">
+              <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-sky-50 border-2 border-sky-200 p-1 shrink-0 ${p2Active ? 'active-turn-avatar' : ''}">
                 ${renderAnimalSVG(p2.animalId, 2, true)}
               </div>
               <div class="min-w-0">
@@ -2013,7 +2122,7 @@
 
         <!-- 棋盤本體（進入遊戲後主螢幕只保留棋盤） -->
         <div class="flex-1 flex items-center justify-center">
-          <div class="w-full max-w-[min(88vw,580px)] bg-[#F7DFA8] p-2.5 sm:p-4 rounded-[2rem] border-4 border-[#DFB972] shadow-[0_8px_0_#C99D4E]">
+          <div id="gomoku-board-frame" class="w-full max-w-[min(92vw,640px)] bg-[#F7DFA8] p-2 sm:p-3.5 rounded-[2rem] border-4 border-[#DFB972] shadow-[0_8px_0_#C99D4E]">
             <div class="grid ${cellGapClass}" style="grid-template-columns: repeat(${size}, minmax(0, 1fr));">
               ${cellsHTML}
             </div>
@@ -2220,7 +2329,7 @@
       // --- 搖控器操作主畫面：上下左右 D-Pad + 起手無回！下棋鍵 ---
       const { r, c } = gameState.cursor;
       const cellOccupied = gameState.board[r][c] !== null;
-
+      const myAvatarActive = isMyTurn;
       root.innerHTML = `
         <div class="max-w-md w-full mx-auto flex flex-col gap-3.5 pb-4">
           <!-- 玩家身分與回合狀態卡 -->
@@ -2228,7 +2337,7 @@
             isMyTurn ? 'border-emerald-400 shadow-[0_5px_0_#10B981]' : 'border-[#EFE5D2] shadow-[0_4px_0_#E6DCC8]'
           } flex items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="w-14 h-14 rounded-2xl p-1 border-2 border-amber-200 shrink-0" style="background:${getAnimalById(myPlayer.animalId).bg}">
+              <div class="w-14 h-14 rounded-2xl p-1 border-2 border-amber-200 shrink-0 ${myAvatarActive ? 'active-turn-avatar' : ''}" style="background:${getAnimalById(myPlayer.animalId).bg}">
                 ${renderAnimalSVG(myPlayer.animalId, playerNum, true)}
               </div>
               <div class="min-w-0">
@@ -2411,6 +2520,8 @@
       const resolvedLoser = loserNum || (winnerNum === 1 ? 2 : 1);
       const winPlayer = gameState.players[winnerNum];
       const loserPlayer = gameState.players[resolvedLoser];
+      const humanNum = gameState.aiMode ? (gameState.aiPlayerNum === 1 ? 2 : 1) : resolvedLoser;
+      const deciderPlayer = gameState.players[humanNum];
 
       const badge = document.getElementById('win-avatar-badge');
       const title = document.getElementById('win-title');
@@ -2424,18 +2535,23 @@
       title.textContent = `${winPlayer.nickname} 連成五顆贏啦！`;
       subtitle.textContent = `太厲害了！已經累積 ${winPlayer.score} 顆星星獎盃！`;
 
-      loserMini.innerHTML = renderAnimalSVG(loserPlayer.animalId, resolvedLoser, true);
-      loserTitle.textContent = `由敗者「${loserPlayer.nickname}」決定是否再一局`;
-      loserDesc.textContent = `請 ${loserPlayer.nickname} 選擇要「再玩一局」還是「先不玩了」～`;
+      loserMini.innerHTML = renderAnimalSVG(deciderPlayer.animalId, humanNum, true);
+      if (gameState.aiMode) {
+        loserTitle.textContent = `與 AI 對戰：由「${deciderPlayer.nickname}」決定下一局`;
+        loserDesc.textContent = `無論勝敗，請由玩家「${deciderPlayer.nickname}」決定要「再玩一局」還是「先不玩了」～`;
+      } else {
+        loserTitle.textContent = `由敗者「${loserPlayer.nickname}」決定是否再一局`;
+        loserDesc.textContent = `請 ${loserPlayer.nickname} 選擇要「再玩一局」還是「先不玩了」～`;
+      }
 
       actionsBox.innerHTML = `
         <button id="btn-play-again" class="toy-btn bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3.5 px-4 rounded-2xl shadow-[0_4px_0_#047857] text-sm sm:text-base cursor-pointer flex items-center justify-center gap-2">
           <span>🔄</span>
-          <span>敗者決定：再玩一局</span>
+          <span>再玩一局</span>
         </button>
         <button id="btn-loser-stop" class="toy-btn bg-rose-100 hover:bg-rose-200 text-rose-800 border-2 border-rose-300 shadow-[0_4px_0_#FDA4AF] font-bold py-3.5 px-4 rounded-2xl text-sm sm:text-base cursor-pointer flex items-center justify-center gap-2">
           <span>🛑</span>
-          <span>敗者決定：先不玩了</span>
+          <span>先不玩了</span>
         </button>
       `;
 
