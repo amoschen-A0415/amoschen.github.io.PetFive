@@ -399,21 +399,29 @@
     // 4. 遊戲狀態管理與跨分頁同步（BroadcastChannel + localStorage + window.name）
     // -------------------------------------------------------------------------
     const ANIMALS = [
-      { id: 'bear', name: '布丁熊', bg: '#FEF3C7', ring: '#D97706', cheek: '#FDA4AF' },
-      { id: 'bunny', name: '棉花兔', bg: '#FCE7F3', ring: '#EC4899', cheek: '#F472B6' },
-      { id: 'cat', name: '麻糬貓', bg: '#E0F2FE', ring: '#0284C7', cheek: '#FDA4AF' },
-      { id: 'fox', name: '星星狐', bg: '#FFEDD5', ring: '#EA580C', cheek: '#FB7185' },
-      { id: 'dog', name: '波波狗', bg: '#EDE9FE', ring: '#7C3AED', cheek: '#F472B6' },
-      { id: 'dino', name: '綠寶龍', bg: '#DCFCE7', ring: '#16A34A', cheek: '#FB7185' }
+      { id: 'deer', name: '小鹿', bg: '#FEF3C7', ring: '#B45309', cheek: '#FDA4AF' },
+      { id: 'cat', name: '小貓', bg: '#F1F5F9', ring: '#475569', cheek: '#FDA4AF' },
+      { id: 'pig', name: '小豬', bg: '#FCE7F3', ring: '#DB2777', cheek: '#FB7185' },
+      { id: 'lion', name: '小獅子', bg: '#FFEDD5', ring: '#D97706', cheek: '#FB7185' },
+      { id: 'tiger', name: '小老虎', bg: '#FEF08A', ring: '#EA580C', cheek: '#FB7185' },
+      { id: 'fox', name: '小狐狸', bg: '#FFEDD5', ring: '#EA580C', cheek: '#FB7185' },
+      { id: 'bunny', name: '小兔子', bg: '#FDF2F8', ring: '#EC4899', cheek: '#F472B6' },
+      { id: 'panda', name: '熊貓', bg: '#F8FAFC', ring: '#1E293B', cheek: '#FDA4AF' },
+      { id: 'koala', name: '無尾熊', bg: '#E2E8F0', ring: '#64748B', cheek: '#FDA4AF' },
+      { id: 'dog', name: '小狗', bg: '#FEF9C3', ring: '#CA8A04', cheek: '#F472B6' }
     ];
 
     const PRESET_NICKNAMES = [
-      '布丁熊小高手',
-      '棉花兔小超人',
-      '麻糬貓小隊長',
-      '星星狐小天才',
-      '波波狗小勇者',
-      '綠寶龍小霸王'
+      '小鹿冒險家',
+      '小貓小隊長',
+      '小豬樂天派',
+      '小獅子勇者',
+      '小老虎小超人',
+      '小狐狸小智多星',
+      '小兔子小花精',
+      '熊貓小高手',
+      '無尾熊小萌星',
+      '小狗小夥伴'
     ];
 
     const BOARD_SIZES = [
@@ -851,8 +859,8 @@
         applyIncomingState(candidate);
       }
       checkSoloTimeoutForAI();
-    }, 500);
-
+      updateLobbyCountdownUI();
+    }, 250);
     /**
      * 玩家透過 QR 碼或連線按鈕完成「連線」
      */
@@ -963,7 +971,7 @@
     }
 
     /**
-     * 產生可愛 Q 版動物 SVG 頭像字串
+     * 產生簡化童趣版動物 SVG 頭像字串（參考繪本角色圖簡化）
      * @param {string} animalId - 動物代號
      * @param {number} playerNum - 1 或 2（用於顯示明顯的玩家角標與邊框色）
      * @param {boolean} showBadge - 是否顯示 P1 / P2 徽章
@@ -974,62 +982,99 @@
       const badgeText = playerNum === 1 ? '1' : '2';
 
       let earsAndFeatures = '';
-      if (animalId === 'bear') {
+      if (animalId === 'deer') {
         earsAndFeatures = `
-          <circle cx="24" cy="24" r="13" fill="${a.ring}" />
-          <circle cx="76" cy="24" r="13" fill="${a.ring}" />
-          <circle cx="24" cy="24" r="7" fill="${a.bg}" />
-          <circle cx="76" cy="24" r="7" fill="${a.bg}" />
-          <circle cx="50" cy="54" r="32" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
-          <ellipse cx="50" cy="61" rx="11" ry="8" fill="#FFFBEB" />
-          <circle cx="50" cy="58" r="4" fill="#3F2E21" />
-        `;
-      } else if (animalId === 'bunny') {
-        earsAndFeatures = `
-          <ellipse cx="33" cy="22" rx="8.5" ry="20" transform="rotate(-10 33 22)" fill="${a.bg}" stroke="${a.ring}" stroke-width="3" />
-          <ellipse cx="33" cy="23" rx="4" ry="13" transform="rotate(-10 33 23)" fill="#F9A8D4" />
-          <ellipse cx="67" cy="22" rx="8.5" ry="20" transform="rotate(10 67 22)" fill="${a.bg}" stroke="${a.ring}" stroke-width="3" />
-          <ellipse cx="67" cy="23" rx="4" ry="13" transform="rotate(10 67 23)" fill="#F9A8D4" />
-          <circle cx="50" cy="57" r="30" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
-          <ellipse cx="50" cy="61" rx="4.5" ry="3.2" fill="#EC4899" />
+          <path d="M 32 32 L 25 14 M 29 22 L 21 20 M 31 18 L 35 12" stroke="#92400E" stroke-width="4" stroke-linecap="round" fill="none" />
+          <path d="M 68 32 L 75 14 M 71 22 L 79 20 M 69 18 L 65 12" stroke="#92400E" stroke-width="4" stroke-linecap="round" fill="none" />
+          <ellipse cx="22" cy="46" rx="10" ry="6" transform="rotate(-18 22 46)" fill="${a.bg}" stroke="${a.ring}" stroke-width="3" />
+          <ellipse cx="78" cy="46" rx="10" ry="6" transform="rotate(18 78 46)" fill="${a.bg}" stroke="${a.ring}" stroke-width="3" />
+          <circle cx="50" cy="55" r="30" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
+          <circle cx="37" cy="43" r="2.6" fill="#FFFFFF" opacity="0.85" />
+          <circle cx="63" cy="43" r="2.6" fill="#FFFFFF" opacity="0.85" />
+          <circle cx="50" cy="60" r="4" fill="#5C3A21" />
         `;
       } else if (animalId === 'cat') {
         earsAndFeatures = `
-          <polygon points="20,44 26,16 44,32" fill="${a.bg}" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
-          <polygon points="80,44 74,16 56,32" fill="${a.bg}" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
+          <polygon points="22,44 26,18 44,33" fill="#94A3B8" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
+          <polygon points="78,44 74,18 56,33" fill="#94A3B8" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
           <circle cx="50" cy="56" r="30" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
-          <polygon points="46,58 54,58 50,63" fill="#F43F5E" />
-          <line x1="18" y1="56" x2="31" y2="58" stroke="#4B5563" stroke-width="2.5" stroke-linecap="round" />
-          <line x1="18" y1="63" x2="31" y2="62" stroke="#4B5563" stroke-width="2.5" stroke-linecap="round" />
-          <line x1="82" y1="56" x2="69" y2="58" stroke="#4B5563" stroke-width="2.5" stroke-linecap="round" />
-          <line x1="82" y1="63" x2="69" y2="62" stroke="#4B5563" stroke-width="2.5" stroke-linecap="round" />
+          <path d="M 50 26 L 50 35 M 43 28 L 44 35 M 57 28 L 56 35" stroke="#475569" stroke-width="3" stroke-linecap="round" />
+          <polygon points="46,59 54,59 50,64" fill="#F43F5E" />
+          <line x1="18" y1="56" x2="30" y2="58" stroke="#475569" stroke-width="2.5" stroke-linecap="round" />
+          <line x1="82" y1="56" x2="70" y2="58" stroke="#475569" stroke-width="2.5" stroke-linecap="round" />
+        `;
+      } else if (animalId === 'pig') {
+        earsAndFeatures = `
+          <polygon points="22,42 26,18 43,32" fill="#F9A8D4" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
+          <polygon points="78,42 74,18 57,32" fill="#F9A8D4" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
+          <circle cx="50" cy="56" r="30" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
+          <path d="M 32 30 Q 50 22 68 30 L 65 36 Q 50 31 35 36 Z" fill="#4ADE80" stroke="#15803D" stroke-width="2.5" />
+          <ellipse cx="50" cy="60" rx="9" ry="6.5" fill="#F472B6" stroke="#BE185D" stroke-width="2" />
+          <circle cx="47" cy="60" r="1.8" fill="#831843" />
+          <circle cx="53" cy="60" r="1.8" fill="#831843" />
+        `;
+      } else if (animalId === 'lion') {
+        earsAndFeatures = `
+          <circle cx="50" cy="56" r="36" fill="#F59E0B" stroke="#B45309" stroke-width="3" />
+          <circle cx="25" cy="30" r="9" fill="#FDE68A" stroke="#B45309" stroke-width="3" />
+          <circle cx="75" cy="30" r="9" fill="#FDE68A" stroke="#B45309" stroke-width="3" />
+          <circle cx="50" cy="56" r="27" fill="#FDE68A" stroke="#D97706" stroke-width="3" />
+          <polygon points="46,59 54,59 50,64" fill="#92400E" />
+        `;
+      } else if (animalId === 'tiger') {
+        earsAndFeatures = `
+          <circle cx="25" cy="29" r="10" fill="#FB923C" stroke="${a.ring}" stroke-width="3" />
+          <circle cx="75" cy="29" r="10" fill="#FB923C" stroke="${a.ring}" stroke-width="3" />
+          <circle cx="50" cy="56" r="30" fill="#FDBA74" stroke="${a.ring}" stroke-width="3.5" />
+          <path d="M 46 27 L 50 36 L 54 27 M 22 52 L 30 55 M 78 52 L 70 55" stroke="#7C2D12" stroke-width="3" stroke-linecap="round" fill="none" />
+          <polygon points="46,59 54,59 50,64" fill="#EA580C" />
         `;
       } else if (animalId === 'fox') {
         earsAndFeatures = `
-          <polygon points="20,44 24,14 46,32" fill="${a.ring}" stroke="${a.ring}" stroke-width="2.5" stroke-linejoin="round" />
-          <polygon points="80,44 76,14 54,32" fill="${a.ring}" stroke="${a.ring}" stroke-width="2.5" stroke-linejoin="round" />
-          <circle cx="50" cy="56" r="30" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
-          <path d="M 22 60 Q 36 52 50 66 Q 64 52 78 60 Q 72 83 50 86 Q 28 83 22 60 Z" fill="#FFF7ED" />
-          <circle cx="50" cy="63" r="4.2" fill="#292524" />
+          <polygon points="20,44 24,15 45,32" fill="#F97316" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
+          <polygon points="80,44 76,15 55,32" fill="#F97316" stroke="${a.ring}" stroke-width="3" stroke-linejoin="round" />
+          <circle cx="50" cy="56" r="30" fill="#FB923C" stroke="${a.ring}" stroke-width="3.5" />
+          <path d="M 23 61 Q 36 53 50 66 Q 64 53 77 61 Q 71 83 50 86 Q 29 83 23 61 Z" fill="#FFF7ED" />
+          <circle cx="50" cy="63" r="4" fill="#292524" />
         `;
-      } else if (animalId === 'dog') {
+      } else if (animalId === 'bunny') {
         earsAndFeatures = `
-          <ellipse cx="22" cy="54" rx="10" ry="19" transform="rotate(14 22 54)" fill="${a.ring}" stroke="${a.ring}" stroke-width="2.5" />
-          <ellipse cx="78" cy="54" rx="10" ry="19" transform="rotate(-14 78 54)" fill="${a.ring}" stroke="${a.ring}" stroke-width="2.5" />
-          <circle cx="50" cy="55" r="30" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
-          <ellipse cx="50" cy="62" rx="11" ry="8.5" fill="#F8FAFC" />
-          <ellipse cx="50" cy="58" rx="5.5" ry="4" fill="#1E293B" />
+          <ellipse cx="34" cy="22" rx="8" ry="19" transform="rotate(-10 34 22)" fill="#FFFFFF" stroke="${a.ring}" stroke-width="3" />
+          <ellipse cx="34" cy="23" rx="3.8" ry="12" transform="rotate(-10 34 23)" fill="#F9A8D4" />
+          <ellipse cx="66" cy="22" rx="8" ry="19" transform="rotate(10 66 22)" fill="#FFFFFF" stroke="${a.ring}" stroke-width="3" />
+          <ellipse cx="66" cy="23" rx="3.8" ry="12" transform="rotate(10 66 23)" fill="#F9A8D4" />
+          <circle cx="50" cy="57" r="30" fill="#FFFFFF" stroke="${a.ring}" stroke-width="3.5" />
+          <circle cx="50" cy="30" r="4" fill="#F472B6" />
+          <circle cx="41" cy="32" r="3" fill="#FBBF24" />
+          <circle cx="59" cy="32" r="3" fill="#FBBF24" />
+          <ellipse cx="50" cy="61" rx="4.2" ry="3" fill="#EC4899" />
+        `;
+      } else if (animalId === 'panda') {
+        earsAndFeatures = `
+          <circle cx="24" cy="28" r="11" fill="#1E293B" />
+          <circle cx="76" cy="28" r="11" fill="#1E293B" />
+          <circle cx="50" cy="56" r="30" fill="#FFFFFF" stroke="#1E293B" stroke-width="3.5" />
+          <ellipse cx="37" cy="51" rx="7.5" ry="6" transform="rotate(-12 37 51)" fill="#1E293B" />
+          <ellipse cx="63" cy="51" rx="7.5" ry="6" transform="rotate(12 63 51)" fill="#1E293B" />
+          <ellipse cx="50" cy="60" rx="4.5" ry="3.2" fill="#1E293B" />
+        `;
+      } else if (animalId === 'koala') {
+        earsAndFeatures = `
+          <circle cx="21" cy="50" r="13" fill="#CBD5E1" stroke="${a.ring}" stroke-width="3" />
+          <circle cx="79" cy="50" r="13" fill="#CBD5E1" stroke="${a.ring}" stroke-width="3" />
+          <circle cx="21" cy="50" r="7" fill="#F1F5F9" />
+          <circle cx="79" cy="50" r="7" fill="#F1F5F9" />
+          <circle cx="50" cy="56" r="30" fill="#CBD5E1" stroke="${a.ring}" stroke-width="3.5" />
+          <ellipse cx="50" cy="59" rx="6.5" ry="8" fill="#475569" />
         `;
       } else {
-        // dino
+        // dog
         earsAndFeatures = `
-          <polygon points="43,14 50,24 57,14" fill="#FACC15" stroke="#CA8A04" stroke-width="2" stroke-linejoin="round" />
-          <polygon points="24,24 33,31 27,38" fill="#FACC15" stroke="#CA8A04" stroke-width="2" stroke-linejoin="round" />
-          <polygon points="76,24 67,31 73,38" fill="#FACC15" stroke="#CA8A04" stroke-width="2" stroke-linejoin="round" />
-          <circle cx="50" cy="56" r="30" fill="${a.bg}" stroke="${a.ring}" stroke-width="3.5" />
-          <path d="M 28 65 Q 50 76 72 65 Q 66 84 50 86 Q 34 84 28 65 Z" fill="#DCFCE7" />
-          <circle cx="44" cy="60" r="2.2" fill="#15803D" />
-          <circle cx="56" cy="60" r="2.2" fill="#15803D" />
+          <ellipse cx="22" cy="55" rx="10" ry="18" transform="rotate(16 22 55)" fill="#FACC15" stroke="${a.ring}" stroke-width="3" />
+          <ellipse cx="78" cy="55" rx="10" ry="18" transform="rotate(-16 78 55)" fill="#FACC15" stroke="${a.ring}" stroke-width="3" />
+          <circle cx="50" cy="56" r="30" fill="#FEF08A" stroke="${a.ring}" stroke-width="3.5" />
+          <ellipse cx="50" cy="62" rx="10" ry="7.5" fill="#FFFBEB" />
+          <ellipse cx="50" cy="58" rx="5" ry="3.8" fill="#3F2E21" />
         `;
       }
 
@@ -1949,11 +1994,27 @@
       return null;
     }
 
+    function updateLobbyCountdownUI() {
+      const countdown = getCountdownSeconds();
+      const overlay = document.getElementById('solo-countdown-overlay');
+      const secEl = document.getElementById('solo-countdown-sec');
+      const tipEl = document.getElementById('lobby-countdown-tip');
+
+      if (countdown === null) {
+        if (overlay) overlay.classList.add('hidden');
+        return;
+      }
+
+      if (overlay) overlay.classList.remove('hidden');
+      if (secEl) secEl.textContent = String(countdown);
+      if (tipEl) {
+        tipEl.textContent = `⏳ 已有一方連線，若 ${countdown} 秒內無第二位連線，將自動進入「與 AI 對戰」！`;
+      }
+    }
+
     function renderLobbySplitView(root) {
       const p1 = gameState.players[1];
       const p2 = gameState.players[2];
-      const p1Url = buildJoinURL('p1');
-      const p2Url = buildJoinURL('p2');
       const countdown = getCountdownSeconds();
 
       root.innerHTML = `
@@ -1964,7 +2025,7 @@
               <h2 class="font-kid text-lg sm:text-xl font-bold text-[#2D2A32]">
                 左右雙邊連線：先 QR 連線 → 再決定動物頭像與暱稱 → 進入遊戲！
               </h2>
-              <p class="text-xs text-[#6E6778]">
+              <p id="lobby-countdown-tip" class="text-xs text-[#6E6778]">
                 ${countdown !== null
                   ? `⏳ 已有一方連線，若 ${countdown} 秒內無第二位連線，將自動進入「與 AI 對戰」！`
                   : '左邊螢幕為「玩家 1」、右邊螢幕為「玩家 2」，連線後再選擇頭像與輸入暱稱。'}
@@ -1977,6 +2038,21 @@
               <span class="text-xs font-bold px-3 py-1 rounded-full ${p2.joined ? 'bg-emerald-100 text-emerald-700' : (p2.connected ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-700')}">
                 右邊玩家 2：${p2.joined ? '已完成 ✓' : (p2.connected ? '已連線·待選頭像暱稱' : '待 QR 連線')}
               </span>
+            </div>
+          </div>
+
+          <!-- 一人掃碼加入後，在螢幕中間顯示 30 秒倒計時 -->
+          <div id="solo-countdown-overlay" class="${countdown !== null ? '' : 'hidden'} fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-4">
+            <div class="bg-white/95 backdrop-blur-md border-4 border-amber-400 rounded-[2.2rem] px-7 py-5 shadow-2xl text-center max-w-sm w-full">
+              <div class="text-xs font-black uppercase tracking-wider text-amber-700 bg-amber-100 px-3 py-1 rounded-full inline-block mb-1.5">
+                ⏳ 等待第二位玩家加入
+              </div>
+              <div class="font-kid text-5xl sm:text-6xl font-black text-rose-600 leading-none my-1">
+                <span id="solo-countdown-sec">${countdown !== null ? countdown : 30}</span><span class="text-xl font-bold text-[#2D2A32] ml-1">秒</span>
+              </div>
+              <p class="text-xs sm:text-sm font-bold text-[#4B4654] mt-1">
+                倒數結束若無第二位加入，將自動與 AI 對戰！
+              </p>
             </div>
           </div>
 
