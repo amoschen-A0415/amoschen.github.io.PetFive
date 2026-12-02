@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Q版動物頭像五子棋 — 快樂對戰樂園</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet" />
@@ -160,11 +162,6 @@
 
     <!-- Action Controls -->
     <div class="flex flex-wrap items-center gap-2">
-      <button id="btn-open-qr" class="toy-btn bg-sky-100 hover:bg-sky-200 text-sky-900 border-2 border-sky-300 shadow-[0_3px_0_#7DD3FC] px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer">
-        <span>📱</span>
-        <span>QR 掃碼連線</span>
-      </button>
-
       <button id="btn-sound-toggle" class="toy-btn bg-amber-100 hover:bg-amber-200 text-amber-900 border-2 border-amber-300 shadow-[0_3px_0_#FCD34D] p-2 sm:px-3 sm:py-2 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-1 cursor-pointer" title="音效開關">
         <span id="sound-icon">🔊</span>
         <span class="hidden md:inline" id="sound-label">音效開</span>
@@ -206,7 +203,7 @@
 
       <!-- QR Code Display Box -->
       <div class="bg-white border-2 border-[#EFE5D2] rounded-3xl p-4 flex flex-col items-center">
-        <div id="qr-svg-container" class="p-3 bg-white rounded-2xl border-2 border-dashed border-amber-300"></div>
+        <div id="qr-svg-container" class="p-3 bg-white rounded-2xl border-2 border-dashed border-amber-300 flex items-center justify-center min-h-[208px]"></div>
         <div class="mt-3 text-center">
           <div class="text-xs text-[#6E6778]">房間號碼</div>
           <div id="qr-room-display" class="font-kid text-2xl font-bold tracking-[0.25em] text-amber-600">----</div>
@@ -399,7 +396,34 @@
       || (urlInfo.room && /^[A-Z0-9]{4}$/.test(urlInfo.room) ? urlInfo.room : generateRoomCode());
     const STORAGE_KEY = `ANIMAL_GOMOKU_STATE_${ROOM_CODE}`;
     const CHANNEL_NAME = `ANIMAL_GOMOKU_CHAN_${ROOM_CODE}`;
-    const RELAY_URL = `wss://connect.websocket.in/v3/1?api_key=demo&room_id=ANIMAL_GOMOKU_${ROOM_CODE}`;
+    const PEER_PREFIX = `ANIMAL_GMK_${ROOM_CODE}_`;
+
+    function buildJoinURL(role) {
+      const targetRole = role === 'p2' ? 'p2' : 'p1';
+      const baseHref = window.location.href.split('#')[0].split('?')[0];
+      const separator = baseHref.includes('?') ? '&' : '?';
+      return `${baseHref}${separator}room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(targetRole)}`;
+    }
+
+    function renderQRCodeInto(containerEl, role, pxSize = 160) {
+      if (!containerEl) return;
+      const joinUrl = buildJoinURL(role);
+      containerEl.innerHTML = '';
+      if (window.QRCode) {
+        try {
+          new window.QRCode(containerEl, {
+            text: joinUrl,
+            width: pxSize,
+            height: pxSize,
+            colorDark: '#1E1B2E',
+            colorLight: '#FFFFFF',
+            correctLevel: window.QRCode.CorrectLevel.M
+          });
+          return;
+        } catch (e) {}
+      }
+      containerEl.innerHTML = QRCodeGenerator.toSVG(joinUrl, pxSize);
+    }
 
     function createEmptyBoard(size) {
       return Array.from({ length: size }, () => Array(size).fill(null));
@@ -524,62 +548,110 @@
 
     const bc = ('BroadcastChannel' in window) ? new BroadcastChannel(CHANNEL_NAME) : null;
 
-    let relaySocket = null;
-    let relayReconnectTimer = null;
+    let peerInstance = null;
+    let hostConns = [];
+    let clientHostConn = null;
     let relayConnected = false;
 
-    function initRelaySocket() {
-      if (!('WebSocket' in window)) return;
-      try {
-        if (relaySocket && (relaySocket.readyState === WebSocket.OPEN || relaySocket.readyState === WebSocket.CONNECTING)) {
-          return;
-        }
-        relaySocket = new WebSocket(RELAY_URL);
-        relaySocket.onopen = () => {
-          relayConnected = true;
-          try {
-            relaySocket.send(JSON.stringify({ type: 'SYNC_REQUEST', roomCode: ROOM_CODE, state: gameState }));
-          } catch (e) {}
-        };
-        relaySocket.onmessage = (event) => {
-          try {
-            const payload = JSON.parse(event.data);
-            if (payload && payload.roomCode === ROOM_CODE && payload.state) {
-              if (payload.type === 'STATE_UPDATE') {
-                applyIncomingState(payload.state);
-              } else if (payload.type === 'SYNC_REQUEST') {
-                if ((gameState.updatedAt || 0) > (payload.state.updatedAt || 0)) {
-                  sendRelayState(gameState);
-                } else if (payload.state) {
-                  applyIncomingState(payload.state);
-                }
-              }
-            }
-          } catch (e) {}
-        };
-        relaySocket.onclose = () => {
-          relayConnected = false;
-          relayReconnectTimer = setTimeout(initRelaySocket, 3000);
-        };
-        relaySocket.onerror = () => {
-          relayConnected = false;
-        };
-      } catch (e) {}
-    }
-
-    function sendRelayState(state) {
-      if (relaySocket && relaySocket.readyState === WebSocket.OPEN) {
+    function broadcastPeerState(state) {
+      if (activeView === 'board' && hostConns.length > 0) {
+        hostConns.forEach(c => {
+          if (c && c.open) {
+            try {
+              c.send({ type: 'STATE_UPDATE', roomCode: ROOM_CODE, state });
+            } catch (e) {}
+          }
+        });
+      } else if (activeView !== 'board' && clientHostConn && clientHostConn.open) {
         try {
-          relaySocket.send(JSON.stringify({
-            type: 'STATE_UPDATE',
-            roomCode: ROOM_CODE,
-            state
-          }));
+          clientHostConn.send({ type: 'STATE_UPDATE', roomCode: ROOM_CODE, state });
         } catch (e) {}
       }
     }
 
-    initRelaySocket();
+    function initPeerNetwork() {
+      if (!window.Peer) return;
+      try {
+        const peerId = activeView === 'board'
+          ? `${PEER_PREFIX}HOST`
+          : `${PEER_PREFIX}${activeView.toUpperCase()}_${Math.random().toString(36).slice(2, 6)}`;
+
+        peerInstance = new window.Peer(peerId);
+
+        peerInstance.on('open', () => {
+          if (activeView !== 'board') {
+            connectClientToHost();
+          }
+        });
+
+        peerInstance.on('connection', (conn) => {
+          conn.on('open', () => {
+            hostConns.push(conn);
+            relayConnected = true;
+            renderHeader();
+            try {
+              conn.send({ type: 'STATE_UPDATE', roomCode: ROOM_CODE, state: gameState });
+            } catch (e) {}
+
+            conn.on('data', (data) => {
+              if (!data || data.roomCode !== ROOM_CODE) return;
+              if (data.type === 'PLAYER_CONNECT' && data.role) {
+                markPlayerConnected(data.role, true);
+                renderAll();
+              } else if (data.type === 'STATE_UPDATE' && data.state) {
+                applyIncomingState(data.state, false);
+                hostConns.forEach(other => {
+                  if (other !== conn && other.open) {
+                    try {
+                      other.send({ type: 'STATE_UPDATE', roomCode: ROOM_CODE, state: gameState });
+                    } catch (e) {}
+                  }
+                });
+              }
+            });
+
+            conn.on('close', () => {
+              hostConns = hostConns.filter(c => c !== conn);
+              relayConnected = hostConns.length > 0;
+              renderHeader();
+            });
+          });
+        });
+
+        peerInstance.on('error', (err) => {
+          if (activeView !== 'board' && err && err.type === 'peer-unavailable') {
+            setTimeout(connectClientToHost, 1500);
+          }
+        });
+      } catch (e) {}
+    }
+
+    function connectClientToHost() {
+      if (!peerInstance || activeView === 'board') return;
+      try {
+        if (clientHostConn && clientHostConn.open) return;
+        const conn = peerInstance.connect(`${PEER_PREFIX}HOST`);
+        clientHostConn = conn;
+        conn.on('open', () => {
+          relayConnected = true;
+          renderHeader();
+          try {
+            conn.send({ type: 'PLAYER_CONNECT', roomCode: ROOM_CODE, role: activeView });
+            conn.send({ type: 'STATE_UPDATE', roomCode: ROOM_CODE, state: gameState });
+          } catch (e) {}
+        });
+        conn.on('data', (data) => {
+          if (data && data.roomCode === ROOM_CODE && data.type === 'STATE_UPDATE' && data.state) {
+            applyIncomingState(data.state, false);
+          }
+        });
+        conn.on('close', () => {
+          relayConnected = false;
+          renderHeader();
+          setTimeout(connectClientToHost, 1500);
+        });
+      } catch (e) {}
+    }
 
     function savePersistedState(nextState, broadcast = true) {
       if (!nextState) return;
@@ -595,23 +667,28 @@
             bc.postMessage({ type: 'STATE_UPDATE', state: nextState });
           } catch (e) {}
         }
-        sendRelayState(nextState);
+        broadcastPeerState(nextState);
       }
     }
 
     let gameState = loadPersistedState();
+    initPeerNetwork();
 
     // 連線流程：先連線（connected），再決定頭像跟暱稱（joined）
     let controllerStep = activeView === 'board'
       ? 'setup'
       : (gameState.players[activeView === 'p1' ? 1 : 2].joined ? 'pad' : 'setup');
 
-    function applyIncomingState(incoming) {
+    function applyIncomingState(incoming, rebroadcast = true) {
       if (!incoming || !Array.isArray(incoming.board)) return;
       const norm = normalizeState(incoming);
       if ((norm.updatedAt || 0) >= (gameState.updatedAt || 0)) {
         gameState = norm;
         writeWindowNameState(gameState);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(gameState));
+        } catch (e) {}
+        if (rebroadcast) broadcastPeerState(gameState);
         renderAll();
         syncWinModalWithState();
         maybeTriggerAIMove();
@@ -1728,9 +1805,7 @@
               </div>
 
               <div class="bg-[#FFFDF7] border-2 border-dashed border-rose-200 rounded-3xl p-3.5 w-full flex flex-col items-center">
-                <div class="bg-white p-2 rounded-2xl border border-rose-100 shadow-xs">
-                  ${QRCodeGenerator.toSVG(p1Url, 152)}
-                </div>
+                <div id="lobby-qr-p1" class="bg-white p-2 rounded-2xl border border-rose-100 shadow-xs flex items-center justify-center min-h-[168px]"></div>
                 <p class="text-[11px] text-[#6E6778] mt-2">
                   掃描 QR 碼連線後再決定頭像與暱稱
                 </p>
@@ -1775,9 +1850,7 @@
               </div>
 
               <div class="bg-[#FFFDF7] border-2 border-dashed border-sky-200 rounded-3xl p-3.5 w-full flex flex-col items-center">
-                <div class="bg-white p-2 rounded-2xl border border-sky-100 shadow-xs">
-                  ${QRCodeGenerator.toSVG(p2Url, 152)}
-                </div>
+                <div id="lobby-qr-p2" class="bg-white p-2 rounded-2xl border border-sky-100 shadow-xs flex items-center justify-center min-h-[168px]"></div>
                 <p class="text-[11px] text-[#6E6778] mt-2">
                   掃描 QR 碼連線後再決定頭像與暱稱
                 </p>
@@ -1800,6 +1873,9 @@
           </div>
         </div>
       `;
+
+      renderQRCodeInto(document.getElementById('lobby-qr-p1'), 'p1', 152);
+      renderQRCodeInto(document.getElementById('lobby-qr-p2'), 'p2', 152);
 
       root.querySelectorAll('[data-connect-role]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2461,21 +2537,6 @@
       renderAll();
     }
 
-    function buildJoinURL(role) {
-      const targetRole = role === 'p2' ? 'p2' : 'p1';
-      const href = window.location.href;
-      if (href.startsWith('http://') || href.startsWith('https://')) {
-        const u = new URL(href);
-        u.searchParams.set('room', ROOM_CODE);
-        u.searchParams.set('role', targetRole);
-        u.searchParams.set('phone', '1');
-        u.hash = `room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(targetRole)}&phone=1`;
-        return u.toString();
-      }
-      const cleanBase = href.split('#')[0].split('?')[0] || 'index.html';
-      return `${cleanBase}?room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(targetRole)}&phone=1#room=${encodeURIComponent(ROOM_CODE)}&role=${encodeURIComponent(targetRole)}&phone=1`;
-    }
-
     function openQRModal(defaultRole = 'p1') {
       qrSelectedRole = defaultRole === 'p2' ? 'p2' : 'p1';
       updateQRModalContent();
@@ -2509,7 +2570,7 @@
 
       const joinUrl = buildJoinURL(qrSelectedRole);
       urlInput.value = joinUrl;
-      qrBox.innerHTML = QRCodeGenerator.toSVG(joinUrl, 184);
+      renderQRCodeInto(qrBox, qrSelectedRole, 184);
     }
 
     function closeWinModal() {
@@ -2616,7 +2677,6 @@
     // -------------------------------------------------------------------------
     // 12. 全域事件綁定（含鍵盤方向鍵支援桌機測試）
     // -------------------------------------------------------------------------
-    document.getElementById('btn-open-qr').addEventListener('click', () => openQRModal('p1'));
     document.getElementById('btn-close-qr').addEventListener('click', closeQRModal);
     document.getElementById('qr-modal').addEventListener('click', (e) => {
       if (e.target.id === 'qr-modal') closeQRModal();
