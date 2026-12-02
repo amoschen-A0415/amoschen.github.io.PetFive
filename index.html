@@ -750,7 +750,7 @@
     }
 
     /**
-     * 一方連線後超過 30 秒無第二位連線，自動進入與 AI 對戰
+     * 一方連線後超過 30 秒無第二位連線，自動進入與 AI 對戰（AI 程度介於 30-80%）
      */
     let aiTimeoutToastShown = false;
     function checkSoloTimeoutForAI() {
@@ -773,9 +773,11 @@
 
     function activateAIMode(humanPlayerNum) {
       const aiNum = humanPlayerNum === 1 ? 2 : 1;
+      const aiStrength = Math.floor(Math.random() * 51) + 30; // 30% - 80%
       const nextState = JSON.parse(JSON.stringify(gameState));
       nextState.aiMode = true;
       nextState.aiPlayerNum = aiNum;
+      nextState.aiStrength = aiStrength;
       nextState.soloConnectedAt = null;
       nextState.players[humanPlayerNum].connected = true;
       nextState.players[aiNum].connected = true;
@@ -785,7 +787,7 @@
         const alt = ANIMALS.find(a => a.id !== nextState.players[humanPlayerNum].animalId) || ANIMALS[3];
         nextState.players[aiNum].animalId = alt.id;
       }
-      nextState.players[aiNum].nickname = `AI ${getAnimalById(nextState.players[aiNum].animalId).name}夥伴`;
+      nextState.players[aiNum].nickname = `AI ${getAnimalById(nextState.players[aiNum].animalId).name}（${aiStrength}%）`;
 
       if (nextState.players[humanPlayerNum].joined) {
         startPlayingState(nextState);
@@ -794,7 +796,7 @@
       renderAll();
       if (!aiTimeoutToastShown) {
         aiTimeoutToastShown = true;
-        showToast('等待 30 秒無第二位連線，已自動開啟「與 AI 對戰」模式！', 'info');
+        showToast(`等待 30 秒無第二位連線，已加入 AI 對戰（程度 ${aiStrength}%）！`, 'info');
       }
     }
 
@@ -1565,7 +1567,7 @@
     }
 
     /**
-     * AI 智慧選點（優先贏棋、其次擋對手連棋、再來延伸連線或靠近中心）
+     * AI 智慧選點（AI 程度介於 30-80%，依強度決定最佳落子機率與反應）
      */
     let aiMoveTimer = null;
     function maybeTriggerAIMove() {
@@ -1582,9 +1584,11 @@
 
         const aiNum = gameState.aiPlayerNum;
         const humanNum = aiNum === 1 ? 2 : 1;
+        const strength = Math.max(30, Math.min(80, Number(gameState.aiStrength) || 55));
         const size = gameState.boardSize;
         const center = Math.floor(size / 2);
 
+        const emptySpots = [];
         let bestSpot = { r: center, c: center };
         let bestScore = -Infinity;
 
@@ -1595,6 +1599,7 @@
           for (let r = 0; r < size; r++) {
             for (let c = 0; c < size; c++) {
               if (gameState.board[r][c] !== null) continue;
+              emptySpots.push({ r, c });
 
               let score = 0;
               // 1. 檢查 AI 自己落子是否五連或形成長連
@@ -1609,15 +1614,25 @@
               score += evaluateLinePotential(gameState.board, r, c, humanNum) * 12;
               gameState.board[r][c] = null;
 
-              // 3. 靠近中心加分與微幅隨機避免死板
+              // 3. 靠近中心加分
               const distCenter = Math.abs(r - center) + Math.abs(c - center);
-              score += Math.max(0, (size - distCenter)) * 2 + Math.random() * 3;
+              score += Math.max(0, (size - distCenter)) * 2;
 
               if (score > bestScore) {
                 bestScore = score;
                 bestSpot = { r, c };
               }
             }
+          }
+
+          // 依 AI 程度（30-80%）決定是否採用最佳策略，或挑次佳/隨機空格讓小朋友有來有往
+          const roll = Math.random() * 100;
+          if (roll > strength && emptySpots.length > 0) {
+            const nearSpots = emptySpots.filter(pt =>
+              Math.abs(pt.r - gameState.cursor.r) <= 3 && Math.abs(pt.c - gameState.cursor.c) <= 3
+            );
+            const pool = nearSpots.length > 0 ? nearSpots : emptySpots;
+            bestSpot = pool[Math.floor(Math.random() * pool.length)];
           }
         }
 
@@ -1807,22 +1822,8 @@
               <div class="bg-[#FFFDF7] border-2 border-dashed border-rose-200 rounded-3xl p-3.5 w-full flex flex-col items-center">
                 <div id="lobby-qr-p1" class="bg-white p-2 rounded-2xl border border-rose-100 shadow-xs flex items-center justify-center min-h-[168px]"></div>
                 <p class="text-[11px] text-[#6E6778] mt-2">
-                  掃描 QR 碼連線後再決定頭像與暱稱
+                  請使用手機掃描 QR 碼連線，連線後再選頭像與暱稱
                 </p>
-                <div class="mt-2.5 flex flex-wrap justify-center gap-2 w-full">
-                  ${!p1.connected ? `
-                    <button data-connect-role="p1" class="toy-btn bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#BE123C] cursor-pointer">
-                      1. 立即連線（玩家 1）
-                    </button>
-                  ` : `
-                    <button data-sim-setup="p1" class="toy-btn bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#047857] cursor-pointer">
-                      ${p1.joined ? '修改頭像/暱稱' : '2. 選擇頭像與暱稱'}
-                    </button>
-                  `}
-                  <button data-open-link="p1" class="toy-btn bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer">
-                    掃碼連結頁
-                  </button>
-                </div>
               </div>
             </section>
 
@@ -1852,22 +1853,8 @@
               <div class="bg-[#FFFDF7] border-2 border-dashed border-sky-200 rounded-3xl p-3.5 w-full flex flex-col items-center">
                 <div id="lobby-qr-p2" class="bg-white p-2 rounded-2xl border border-sky-100 shadow-xs flex items-center justify-center min-h-[168px]"></div>
                 <p class="text-[11px] text-[#6E6778] mt-2">
-                  掃描 QR 碼連線後再決定頭像與暱稱
+                  請使用手機掃描 QR 碼連線，連線後再選頭像與暱稱
                 </p>
-                <div class="mt-2.5 flex flex-wrap justify-center gap-2 w-full">
-                  ${!p2.connected ? `
-                    <button data-connect-role="p2" class="toy-btn bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#0369A1] cursor-pointer">
-                      1. 立即連線（玩家 2）
-                    </button>
-                  ` : `
-                    <button data-sim-setup="p2" class="toy-btn bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-[0_3px_0_#047857] cursor-pointer">
-                      ${p2.joined ? '修改頭像/暱稱' : '2. 選擇頭像與暱稱'}
-                    </button>
-                  `}
-                  <button data-open-link="p2" class="toy-btn bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer">
-                    掃碼連結頁
-                  </button>
-                </div>
               </div>
             </section>
           </div>
@@ -1876,34 +1863,6 @@
 
       renderQRCodeInto(document.getElementById('lobby-qr-p1'), 'p1', 152);
       renderQRCodeInto(document.getElementById('lobby-qr-p2'), 'p2', 152);
-
-      root.querySelectorAll('[data-connect-role]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const role = btn.getAttribute('data-connect-role');
-          markPlayerConnected(role, true);
-          activeView = role;
-          controllerStep = 'setup';
-          renderAll();
-        });
-      });
-
-      root.querySelectorAll('[data-sim-setup]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const role = btn.getAttribute('data-sim-setup');
-          markPlayerConnected(role, false);
-          activeView = role;
-          controllerStep = 'setup';
-          renderAll();
-        });
-      });
-
-      root.querySelectorAll('[data-open-link]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const role = btn.getAttribute('data-open-link');
-          markPlayerConnected(role, false);
-          window.open(buildJoinURL(role), '_blank', 'noopener,noreferrer');
-        });
-      });
     }
 
     function renderBoardView(root) {
@@ -1915,26 +1874,11 @@
       const p1 = gameState.players[1];
       const p2 = gameState.players[2];
       const curPlayer = gameState.players[gameState.currentTurn];
-      const hints = computeKidHints(gameState);
 
-      const hotSet = new Set(hints.hotCells.map(h => `${h.r},${h.c}`));
       const winSet = new Set(gameState.winningLine.map(w => `${w.r},${w.c}`));
 
       const size = gameState.boardSize;
       const cellGapClass = size >= 13 ? 'gap-0.5 sm:gap-1' : 'gap-1 sm:gap-1.5';
-
-      const sizeButtonsHTML = BOARD_SIZES.map(item => {
-        const active = gameState.boardSize === item.size;
-        return `
-          <button data-board-size="${item.size}" class="toy-btn px-3 py-1.5 rounded-xl text-xs font-bold border-2 cursor-pointer transition ${
-            active
-              ? 'bg-amber-400 text-amber-950 border-amber-600 shadow-[0_2px_0_#B45309]'
-              : 'bg-white text-[#5A5366] border-[#E6DCC8] hover:bg-amber-50'
-          }" title="${item.desc}">
-            ${item.label}
-          </button>
-        `;
-      }).join('');
 
       let cellsHTML = '';
       for (let r = 0; r < size; r++) {
@@ -1942,7 +1886,6 @@
           const stone = gameState.board[r][c];
           const isCursor = !gameState.winner && gameState.cursor.r === r && gameState.cursor.c === c;
           const isLast = gameState.lastMove && gameState.lastMove.r === r && gameState.lastMove.c === c;
-          const isHot = !stone && hotSet.has(`${r},${c}`);
           const isWin = winSet.has(`${r},${c}`);
 
           let stoneContent = '';
@@ -1951,10 +1894,6 @@
               <div class="w-[88%] h-[88%] rounded-full stone-pop ${isWin ? 'win-stone ring-4 ring-amber-400' : ''}">
                 ${renderAnimalSVG(getAnimalById(gameState.players[stone].animalId).id, stone, true)}
               </div>
-            `;
-          } else if (isHot) {
-            stoneContent = `
-              <span class="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-amber-400/85 border-2 border-white shadow animate-bounce flex items-center justify-center text-[9px] font-black text-amber-950">★</span>
             `;
           }
 
@@ -1967,15 +1906,14 @@
             : '';
 
           cellsHTML += `
-            <button
-              type="button"
+            <div
               data-r="${r}"
               data-c="${c}"
               aria-label="第 ${r + 1} 列第 ${c + 1} 格"
-              class="board-cell aspect-square w-full rounded-xl sm:rounded-2xl bg-[#FFF6E0]/95 hover:bg-[#FFEDC2] border border-[#E5C68B]/80 shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative cursor-pointer transition-colors ${cursorRing} ${lastMoveDot}"
+              class="board-cell aspect-square w-full rounded-xl sm:rounded-2xl bg-[#FFF6E0]/95 border border-[#E5C68B]/80 shadow-[inset_0_-2px_0_rgba(217,175,102,0.35)] flex items-center justify-center relative transition-colors ${cursorRing} ${lastMoveDot}"
             >
               ${stoneContent}
-            </button>
+            </div>
           `;
         }
       }
@@ -1998,15 +1936,12 @@
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
                   <span class="text-[11px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">玩家 1</span>
-                  <span class="text-[11px] text-[#7D7688]">${p1.joined ? '📱 QR 已連線' : '等待 QR 掃碼'}</span>
+                  <span class="text-[11px] text-[#7D7688]">${p1.isAI ? '🤖 AI' : '📱 手機搖控'}</span>
                 </div>
                 <div class="font-kid text-base sm:text-lg font-bold text-[#2D2A32] truncate mt-0.5">${escapeHTML(p1.nickname)}</div>
                 <div class="text-xs text-amber-600 font-bold">⭐ 贏得 ${p1.score} 局</div>
               </div>
             </div>
-            <button data-qr-role="p1" class="toy-btn bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-2.5 py-2 rounded-xl shrink-0 cursor-pointer">
-              QR 碼 1
-            </button>
           </div>
 
           <!-- 中央回合與勝負/敗者決定提示 -->
@@ -2041,7 +1976,7 @@
                 </span>
               </div>
               <p class="text-xs text-[#6E6778] mt-1 font-medium leading-snug">
-                ${hints.statusTip || '請用手機掃描 QR 碼連線，以方向鍵瞄準後按「起手無回！下棋」！'}
+                請用手機控制器上下左右移動並按「起手無回！下棋」
               </p>
             `}
           </div>
@@ -2059,46 +1994,18 @@
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
                   <span class="text-[11px] font-black px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">玩家 2</span>
-                  <span class="text-[11px] text-[#7D7688]">${p2.joined ? '📱 QR 已連線' : '等待 QR 掃碼'}</span>
+                  <span class="text-[11px] text-[#7D7688]">${p2.isAI ? '🤖 AI' : '📱 手機搖控'}</span>
                 </div>
                 <div class="font-kid text-base sm:text-lg font-bold text-[#2D2A32] truncate mt-0.5">${escapeHTML(p2.nickname)}</div>
                 <div class="text-xs text-amber-600 font-bold">⭐ 贏得 ${p2.score} 局</div>
               </div>
             </div>
-            <button data-qr-role="p2" class="toy-btn bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold px-2.5 py-2 rounded-xl shrink-0 cursor-pointer">
-              QR 碼 2
-            </button>
           </div>
         </div>
 
-        <!-- 棋盤工具列 -->
-        <div class="bg-white/90 rounded-3xl px-3.5 py-2.5 border-2 border-[#EFE5D2] shadow-[0_3px_0_#E6DCC8] mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5">
-            ${sizeButtonsHTML}
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button id="btn-toggle-helper" class="toy-btn px-3 py-1.5 rounded-xl text-xs font-bold border-2 cursor-pointer ${
-              gameState.helperEnabled
-                ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                : 'bg-slate-100 text-slate-600 border-slate-200'
-            }">
-              ${gameState.helperEnabled ? '💡 小幫手：開啟' : '💡 小幫手：關閉'}
-            </button>
-
-            <button id="btn-board-place-now" class="toy-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500 hover:bg-rose-600 text-white border-2 border-rose-600 shadow-[0_2px_0_#BE123C] cursor-pointer">
-              ⚡ 起手無回！下棋
-            </button>
-
-            <button id="btn-board-reset" class="toy-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border-2 border-amber-300 cursor-pointer">
-              🔄 重開一局
-            </button>
-          </div>
-        </div>
-
-        <!-- 棋盤本體 -->
+        <!-- 棋盤本體（進入遊戲後主螢幕只保留棋盤） -->
         <div class="flex-1 flex items-center justify-center">
-          <div class="w-full max-w-[min(86vw,560px)] bg-[#F7DFA8] p-2.5 sm:p-4 rounded-[2rem] border-4 border-[#DFB972] shadow-[0_8px_0_#C99D4E]">
+          <div class="w-full max-w-[min(88vw,580px)] bg-[#F7DFA8] p-2.5 sm:p-4 rounded-[2rem] border-4 border-[#DFB972] shadow-[0_8px_0_#C99D4E]">
             <div class="grid ${cellGapClass}" style="grid-template-columns: repeat(${size}, minmax(0, 1fr));">
               ${cellsHTML}
             </div>
@@ -2106,42 +2013,6 @@
         </div>
       `;
 
-      // 綁定棋盤尺寸切換
-      root.querySelectorAll('[data-board-size]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const nextSize = Number(btn.getAttribute('data-board-size'));
-          resetBoardKeepPlayers(nextSize);
-        });
-      });
-
-      // 綁定開啟對應玩家 QR 碼彈窗
-      root.querySelectorAll('[data-qr-role]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const role = btn.getAttribute('data-qr-role');
-          openQRModal(role);
-        });
-      });
-
-      const helperBtn = document.getElementById('btn-toggle-helper');
-      if (helperBtn) {
-        helperBtn.addEventListener('click', () => {
-          const nextState = JSON.parse(JSON.stringify(gameState));
-          nextState.helperEnabled = !nextState.helperEnabled;
-          savePersistedState(nextState);
-          SoundFX.hint();
-          showToast(nextState.helperEnabled ? '已開啟「小幫手提示」' : '已關閉「小幫手提示」', 'info');
-        });
-      }
-
-      const placeBtn = document.getElementById('btn-board-place-now');
-      if (placeBtn) {
-        placeBtn.addEventListener('click', () => lockInMove(null));
-      }
-
-      const resetBtn = document.getElementById('btn-board-reset');
-      if (resetBtn) {
-        resetBtn.addEventListener('click', () => resetBoardKeepPlayers());
-      }
       const replayBtn = document.getElementById('board-replay-btn');
       if (replayBtn) {
         replayBtn.addEventListener('click', () => resetBoardKeepPlayers());
@@ -2154,20 +2025,6 @@
       if (loserNoBtn) {
         loserNoBtn.addEventListener('click', () => loserDeclineRematch(null));
       }
-
-      root.querySelectorAll('.board-cell').forEach(cell => {
-        cell.addEventListener('click', () => {
-          if (gameState.winner) return;
-          const r = Number(cell.getAttribute('data-r'));
-          const c = Number(cell.getAttribute('data-c'));
-          const alreadyAimed = gameState.cursor.r === r && gameState.cursor.c === c;
-          if (alreadyAimed && gameState.board[r][c] === null) {
-            lockInMove(null);
-          } else {
-            setCursorTo(r, c);
-          }
-        });
-      });
     }
 
     // -------------------------------------------------------------------------
@@ -2252,9 +2109,6 @@
               <span class="text-xs font-black px-3 py-1 rounded-full border ${accentBadge}">
                 ✓ 已連線 • 玩家 ${playerNum}
               </span>
-              <button id="btn-back-to-board" class="toy-btn text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 cursor-pointer">
-                回左右雙邊畫面
-              </button>
             </div>
 
             <h2 class="font-kid text-2xl font-bold text-[#2D2A32] text-center">
@@ -2262,10 +2116,10 @@
             </h2>
             <p class="text-xs sm:text-sm text-[#6E6778] text-center mt-1 mb-4">
               ${gameState.aiMode
-                ? '已啟動與 AI 對戰，完成頭像與暱稱後立即開局！'
+                ? `已加入 AI 對戰（程度 ${gameState.aiStrength || 55}%），完成頭像與暱稱後立即開局！`
                 : (oppPlayer.joined
-                  ? `另一邊「${escapeHTML(oppPlayer.nickname)}」已準備好，完成後立即進入遊戲！`
-                  : '左右兩邊都完成設定後，就會自動進入遊戲畫面（若 30 秒無第二位連線則自動與 AI 對戰）！')}
+                  ? `另一位玩家「${escapeHTML(oppPlayer.nickname)}」已準備好，完成後立即進入遊戲！`
+                  : '兩位手機都完成設定後進入遊戲；若 30 秒內無第二位連線則自動加入 AI 對戰（30-80%）！')}
             </p>
 
             <!-- 動物頭像六選一 -->
@@ -2348,12 +2202,8 @@
           if (startedNow) {
             showToast('設定完成！正式進入遊戲！', 'success');
           } else {
-            showToast(`已儲存「${finalName}」，等待另一邊連線設定（30 秒未連線將自動與 AI 對戰）！`, 'info');
+            showToast(`已儲存「${finalName}」，等待第二位手機連線（30 秒後將自動加入 AI 對戰）！`, 'info');
           }
-        });
-
-        document.getElementById('btn-back-to-board').addEventListener('click', () => {
-          switchToBoard();
         });
 
         return;
@@ -2378,7 +2228,7 @@
                   <span class="text-[11px] font-black px-2 py-0.5 rounded-full border ${accentBadge}">玩家 ${playerNum}</span>
                   <span class="text-xs font-bold ${isMyTurn ? 'text-emerald-600' : 'text-[#7D7688]'}">
                     ${gameState.phase !== 'playing'
-                      ? (gameState.aiMode ? '🤖 AI 準備中' : '⏳ 等待另一邊完成設定')
+                      ? (gameState.aiMode ? `🤖 AI（${gameState.aiStrength || 55}%）準備中` : '⏳ 等待另一位手機完成設定')
                       : (gameState.winner
                         ? (isLoser ? '👉 敗者請決定是否再一局' : '本局已結束')
                         : (isMyTurn ? '✨ 輪到你出招！' : `⏳ 等待 ${escapeHTML(oppPlayer.nickname)}`))}
@@ -2388,105 +2238,10 @@
               </div>
             </div>
 
-            <div class="flex flex-col gap-1.5 shrink-0">
-              <button id="btn-edit-profile" class="toy-btn text-xs font-bold px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 cursor-pointer">
-                換動物/暱稱
-              </button>
-              <button id="btn-view-board-from-pad" class="toy-btn text-xs font-bold px-2.5 py-1.5 rounded-xl bg-sky-100 text-sky-900 border border-sky-300 cursor-pointer">
-                看遊戲畫面
-              </button>
-            </div>
+            <button id="btn-edit-profile" class="toy-btn text-xs font-bold px-3 py-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 shrink-0 cursor-pointer">
+              換動物/暱稱
+            </button>
           </div>
-
-          ${gameState.winner && gameState.winner !== 'draw' ? `
-            <div class="bg-amber-50 border-3 border-amber-300 rounded-3xl p-4 text-center shadow-[0_4px_0_#FCD34D]">
-              <div class="font-kid text-base font-bold text-[#2D2A32]">
-                🏆 勝者：${escapeHTML(gameState.players[gameState.winner].nickname)}
-              </div>
-              <p class="text-xs text-[#6E6778] mt-1">
-                ${isLoser
-                  ? '你是本局敗者，由你決定是否要再來一局！'
-                  : `由敗者「${escapeHTML(gameState.players[gameState.loser].nickname)}」決定是否再來一局`}
-              </p>
-              ${isLoser ? `
-                <div class="grid grid-cols-2 gap-2.5 mt-3">
-                  <button id="pad-loser-yes" type="button" class="toy-btn py-3 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm shadow-[0_4px_0_#047857] cursor-pointer">
-                    🔄 再玩一局
-                  </button>
-                  <button id="pad-loser-no" type="button" class="toy-btn py-3 px-3 rounded-2xl bg-rose-100 hover:bg-rose-200 text-rose-800 border-2 border-rose-300 font-bold text-sm cursor-pointer">
-                    先不玩了
-                  </button>
-                </div>
-              ` : ''}
-            </div>
-          ` : ''}
-
-          <!-- 瞄準座標顯示器 -->
-          <div class="bg-amber-50/90 border-2 border-amber-200 rounded-2xl px-4 py-2.5 flex items-center justify-between">
-            <div class="text-xs sm:text-sm font-bold text-[#4A4453]">
-              🎯 目前瞄準：第 <strong class="text-amber-700 text-base">${r + 1}</strong> 排、第 <strong class="text-amber-700 text-base">${c + 1}</strong> 格
-            </div>
-            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${
-              cellOccupied ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
-            }">
-              ${cellOccupied ? '已有棋子' : '可下棋'}
-            </span>
-          </div>
-
-          <!-- 大按鈕方向鍵（上、下、左、右） -->
-          <div class="bg-white/95 rounded-[2rem] p-5 border-3 border-[#EFE5D2] shadow-[0_6px_0_#E6DCC8] flex flex-col items-center">
-            <div class="text-xs font-bold text-[#7D7688] mb-3">按方向鍵移動棋盤游標</div>
-
-            <div class="grid grid-cols-3 gap-2.5 w-full max-w-[270px]">
-              <div></div>
-              <button id="dpad-up" type="button" aria-label="向上" class="toy-btn h-16 sm:h-20 rounded-2xl bg-sky-100 hover:bg-sky-200 active:bg-sky-300 text-sky-950 border-3 border-sky-300 shadow-[0_5px_0_#38BDF8] flex flex-col items-center justify-center font-kid font-bold cursor-pointer">
-                <span class="text-2xl leading-none">▲</span>
-                <span class="text-xs mt-0.5">上</span>
-              </button>
-              <div></div>
-
-              <button id="dpad-left" type="button" aria-label="向左" class="toy-btn h-16 sm:h-20 rounded-2xl bg-sky-100 hover:bg-sky-200 active:bg-sky-300 text-sky-950 border-3 border-sky-300 shadow-[0_5px_0_#38BDF8] flex flex-col items-center justify-center font-kid font-bold cursor-pointer">
-                <span class="text-2xl leading-none">◀</span>
-                <span class="text-xs mt-0.5">左</span>
-              </button>
-
-              <div class="h-16 sm:h-20 rounded-2xl bg-[#FAF5EB] border-2 border-dashed border-[#DFD4BE] flex items-center justify-center text-2xl">
-                🐾
-              </div>
-
-              <button id="dpad-right" type="button" aria-label="向右" class="toy-btn h-16 sm:h-20 rounded-2xl bg-sky-100 hover:bg-sky-200 active:bg-sky-300 text-sky-950 border-3 border-sky-300 shadow-[0_5px_0_#38BDF8] flex flex-col items-center justify-center font-kid font-bold cursor-pointer">
-                <span class="text-2xl leading-none">▶</span>
-                <span class="text-xs mt-0.5">右</span>
-              </button>
-
-              <div></div>
-              <button id="dpad-down" type="button" aria-label="向下" class="toy-btn h-16 sm:h-20 rounded-2xl bg-sky-100 hover:bg-sky-200 active:bg-sky-300 text-sky-950 border-3 border-sky-300 shadow-[0_5px_0_#38BDF8] flex flex-col items-center justify-center font-kid font-bold cursor-pointer">
-                <span class="text-2xl leading-none">▼</span>
-                <span class="text-xs mt-0.5">下</span>
-              </button>
-              <div></div>
-            </div>
-          </div>
-
-          <!-- 「起手無回！下棋」超大主按鈕 -->
-          <button
-            id="btn-commit-move"
-            type="button"
-            class="toy-btn w-full py-5 px-5 rounded-[1.8rem] font-kid text-xl sm:text-2xl font-bold text-white border-3 cursor-pointer flex items-center justify-center gap-2.5 ${
-              gameState.winner
-                ? 'bg-amber-500 border-amber-700 shadow-[0_6px_0_#B45309]'
-                : isMyTurn
-                  ? 'bg-gradient-to-b from-rose-500 to-rose-600 border-rose-700 shadow-[0_7px_0_#9F1239]'
-                  : 'bg-slate-400 border-slate-500 shadow-[0_5px_0_#475569]'
-            }"
-          >
-            <span class="text-2xl">${gameState.winner ? '🏆' : '⚡'}</span>
-            <span>${gameState.winner ? '本局已結束' : '起手無回！下棋'}</span>
-          </button>
-
-          <p class="text-center text-xs text-[#7D7688]">
-            💡 小叮嚀：按下「起手無回！下棋」就會把動物放上去，不能反悔喔！
-          </p>
         </div>
       `;
 
@@ -2494,12 +2249,6 @@
       document.getElementById('dpad-down').addEventListener('click', () => moveCursor(1, 0, role));
       document.getElementById('dpad-left').addEventListener('click', () => moveCursor(0, -1, role));
       document.getElementById('dpad-right').addEventListener('click', () => moveCursor(0, 1, role));
-
-      const padYes = document.getElementById('pad-loser-yes');
-      if (padYes) padYes.addEventListener('click', () => loserAcceptRematch(role));
-
-      const padNo = document.getElementById('pad-loser-no');
-      if (padNo) padNo.addEventListener('click', () => loserDeclineRematch(role));
 
       document.getElementById('btn-commit-move').addEventListener('click', () => {
         if (gameState.winner) {
@@ -2512,10 +2261,6 @@
       document.getElementById('btn-edit-profile').addEventListener('click', () => {
         controllerStep = 'setup';
         renderAll();
-      });
-
-      document.getElementById('btn-view-board-from-pad').addEventListener('click', () => {
-        switchToBoard();
       });
     }
 
